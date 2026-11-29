@@ -303,13 +303,23 @@ final class SettingsPagesM3 {
 
     // ───────────── 版本更新 ─────────────
 
+    /** 打开网页（用系统浏览器）。打不开就提示 */
+    private static void openUrl(Context c, String url) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+        } catch (Throwable t) {
+            showToast(c, "打不开浏览器：" + url);
+        }
+    }
+
     private static void buildVersion(SettingsPageView p) {
         Context c = p.ctx();
         LinearLayout c0 = SettingsUi.card(c);
         SettingsUi.addRow(c0, SettingsUi.row(c, "当前版本", null, BuildConfig.VERSION_NAME + "（build " + BuildConfig.VERSION_CODE + "）", null, null));
-        View check = SettingsUi.row(c, "检查更新", "暂未开放，需要的话请到发布的地方手动下载", null, null, new Runnable() {
-            @Override public void run() { showToast(c, "检查更新暂未开放"); } });
-        check.setAlpha(0.45f);
+        View check = SettingsUi.row(c, "检查更新", "点一下打开安卓版的 GitHub 库，去那里下载新版本", "去 GitHub", SettingsUi.chevron(c), new Runnable() {
+            @Override public void run() { openUrl(c, "https://github.com/Tiontec/lucida-android-phone"); } });
         SettingsUi.addRow(c0, check);
         p.put(c0, 22);
 

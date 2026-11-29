@@ -6,8 +6,8 @@ android {
         applicationId 'com.lucida.rebuild.android'
         minSdk 24
         targetSdk 34
-        versionCode 27003
-        versionName '2.7.3'
+        versionCode 27004
+        versionName '2.7.4'
     }
     buildFeatures { buildConfig true }
     signingConfigs {
