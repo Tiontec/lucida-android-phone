@@ -7,20 +7,6 @@ import java.util.List;
 final class SettingsData {
     private SettingsData() {}
 
-    static SettingsRegistry.Collection build_account() {
-        List<SettingsRegistry.Group> groups = new ArrayList<SettingsRegistry.Group>();
-        {
-            List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
-            {
-                List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
-                List<String> notes = new ArrayList<String>();
-                items.add(new SettingsRegistry.Item("acct", "登录账号", "等登录与会员功能上线后开放", SettingsRegistry.T_LINK, SettingsRegistry.SC_BOTH, SettingsRegistry.S_SOON, "", opts, notes, "", false, false, "person.crop.circle", 0, 0));
-            }
-            groups.add(new SettingsRegistry.Group("", "", items));
-        }
-        return new SettingsRegistry.Collection("account", "账号", SettingsRegistry.K_INLINE, "", "", "", groups);
-    }
-
     static SettingsRegistry.Collection build_appearance() {
         List<SettingsRegistry.Group> groups = new ArrayList<SettingsRegistry.Group>();
         {
@@ -283,19 +269,6 @@ final class SettingsData {
             List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
             {
                 List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
-                opts.add(new SettingsRegistry.Option("live", "边变焦边切镜头", "三颗镜头（超广角 / 主摄 / 长焦）同时开着，跨过倍数时画面柔和淡入淡出，不黑屏；到长焦倍数（如 3×）就换长焦。手机不让同时开多颗时，自动改为「定格 → 换镜头 → 淡入」", "边变焦边切", false));
-                opts.add(new SettingsRegistry.Option("after", "数码接力切镜头", "0.5× 时点长焦倍数（≥5×）：不经主摄，先用超广角数码放大到位，停稳 1 秒再淡入长焦；在长焦点 0.5×：先开超广角（对应倍数）再数码缩回。每次都「预热 → 交换画面」，不黑屏，允许少量等待", "数码接力", false));
-                opts.add(new SettingsRegistry.Option("orig", "原版（澄影 23）", "超广角 ↔ 主摄的切换方式原封不动，不预热；长焦在变焦停住后才切", "原版", false));
-                List<String> notes = new ArrayList<String>();
-                notes.add("长焦从 10× 起使用：3×~10× 之间用主摄数码放大。三种方式都能用上长焦。\n手机允许同时开多颗镜头时，「边变焦边切」和「数码接力」用「预热」瞬间换画面；iPhone 通常一次只能开一颗镜头，这时三种方式的长焦都是「变焦停住后：定格画面 → 换镜头 → 淡入」，变焦途中不会去开摄像头。往更广的方向变焦（例如 30× 退回 2×）时长焦拍不到，会立刻换。");
-                items.add(new SettingsRegistry.Item("lensSwitch", "倍率镜头切换", "等倍率镜头切换功能完成后开放，下面三种切换方式都还没有接入", SettingsRegistry.T_RADIO, SettingsRegistry.SC_BOTH, SettingsRegistry.S_SOON, "orig", opts, notes, "", false, false, "arrow.right.to.line", 0, 0));
-            }
-            groups.add(new SettingsRegistry.Group("", "变焦到超广角 / 主摄 / 长焦（10× 起）的倍数时怎么换镜头。三颗镜头会提前同时打开待命，多耗一点电；4K 或手机不支持同时开多颗镜头时自动不启用。", items));
-        }
-        {
-            List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
-            {
-                List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
                 opts.add(new SettingsRegistry.Option("30", "不扩充（最高 30×）", "原来的范围", "最高 30×", false));
                 opts.add(new SettingsRegistry.Option("50", "扩充到 50×", "超出镜头本身的部分为数码放大", "扩充到 50×", false));
                 opts.add(new SettingsRegistry.Option("80", "扩充到 80×", "画质会下降，但变焦动作保持顺滑", "扩充到 80×", false));
@@ -468,7 +441,6 @@ final class SettingsData {
 
     static List<SettingsRegistry.Collection> buildAll() {
         List<SettingsRegistry.Collection> all = new ArrayList<SettingsRegistry.Collection>();
-        all.add(build_account());
         all.add(build_appearance());
         all.add(build_shoot());
         all.add(build_photo());

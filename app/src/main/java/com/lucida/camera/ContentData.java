@@ -18,6 +18,12 @@ final class ContentData {
         List<UpdateEntry> all = new ArrayList<UpdateEntry>();
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("设置删减", "删除「倍率镜头切换」和「登录账号」。"));
+            it.add(new UpdateItem("设置页说明", "版本号 2.8.0 只包含设置删减，其余与 2.7.4 相同。"));
+            all.add(new UpdateEntry("2.8.0", "2026-11-28", "new", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("检查更新", "点一下打开安卓版的 GitHub 库（Tiontec/lucida-android-phone），去那里下载新版本。"));
             it.add(new UpdateItem("设置页界面还原", "安卓设置页的界面恢复到 2.7.1 的样子（2.7.2 的重做撤回）。"));
             it.add(new UpdateItem("更新日记补全", "1.0.0 到 2.7.0 每个版本的更新内容都补进了版本更新页，按版本从新到旧排列。"));
