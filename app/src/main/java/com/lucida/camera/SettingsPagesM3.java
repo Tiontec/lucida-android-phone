@@ -74,13 +74,67 @@ final class SettingsPagesM3 {
 
     // ───────────── 故障报错日志 ─────────────
 
-    private static final int LOG_SHOW_MAX = 120;
     private static final SimpleDateFormat LOG_DF = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault());
+
+    // ───── 故障报错日志（2.9.0）：搜索、标签筛选、按天分组、高亮、概览、复制结果 ─────
+    private static final int LOG_SHOW_MAX = 200;
+    private static final SimpleDateFormat LOG_DAY = new SimpleDateFormat("M月d日 EEE", Locale.CHINA);
+
+    /** 把搜索词拆成小写的词（空格分隔）；空输入返回空数组 */
+    private static String[] logTerms(String q) {
+        if (q == null) return new String[0];
+        String t = q.trim().toLowerCase(Locale.ROOT);
+        if (t.isEmpty()) return new String[0];
+        return t.split("\\s+");
+    }
+
+    /** 这一条记录是否符合当前的级别、标签、搜索词（多个词都要命中） */
+    private static boolean logMatches(AppLog.Entry e, SettingsPageView p, String[] terms) {
+        if (p.logFilter == 1 && e.level == AppLog.INFO) return false;
+        if (p.logFilter == 2 && e.level != AppLog.ERROR) return false;
+        if (p.logTag != null && !p.logTag.equals(e.tag)) return false;
+        if (terms.length == 0) return true;
+        String hay = (LOG_DF.format(new java.util.Date(e.time)) + " " + e.tag + " " + e.msg + " " + e.levelTitle()
+                + (e.prev ? " 上次运行 启动" : "")).toLowerCase(Locale.ROOT);
+        for (String t : terms) if (!hay.contains(t)) return false;
+        return true;
+    }
+
+    /** 复制 / 导出用的一行文字 */
+    private static String logLine(AppLog.Entry e) {
+        return LOG_DF.format(new java.util.Date(e.time)) + " " + e.levelTitle() + " " + e.tag + "：" + e.msg;
+    }
+
+    /** 把搜索词在文字里标成黄色底 */
+    private static CharSequence logHighlight(String text, String[] terms) {
+        if (terms.length == 0 || text == null) return text;
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(text);
+        String low = text.toLowerCase(Locale.ROOT);
+        int bg = 0x59000000 | (DualUi.YELLOW & 0x00FFFFFF);
+        for (String t : terms) {
+            if (t.isEmpty()) continue;
+            int from = 0;
+            while (true) {
+                int i = low.indexOf(t, from);
+                if (i < 0) break;
+                sb.setSpan(new android.text.style.BackgroundColorSpan(bg), i, i + t.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                from = i + t.length();
+            }
+        }
+        return sb;
+    }
 
     private static void buildLog(final SettingsPageView p) {
         final Context c = p.ctx();
+        final List<AppLog.Entry> all = AppLog.entries(AppLog.F_ALL);         // 旧 → 新
+        int errs = 0, warns = 0;
+        for (AppLog.Entry e : all) { if (e.level == AppLog.ERROR) errs++; else if (e.level == AppLog.WARN) warns++; }
+        final int infos = all.size() - errs - warns;
+        final String[] terms = logTerms(p.logQuery);
+        final List<AppLog.Entry> shownAll = new ArrayList<AppLog.Entry>();    // 新 → 旧（全部匹配的）
+        for (int i = all.size() - 1; i >= 0; i--) if (logMatches(all.get(i), p, terms)) shownAll.add(all.get(i));
 
-        // 记录开关
+        // 1 记录开关
         LinearLayout c1 = SettingsUi.card(c);
         DualSwitch sw = new DualSwitch(c, AppLog.enabled(), new DualSwitch.Cb() {
             @Override public void on(boolean v) { AppLog.setEnabled(v); } });
@@ -89,64 +143,180 @@ final class SettingsPagesM3 {
         SettingsUi.addRow(c1, SettingsUi.row(c, "记录日志", "关闭后不再记录新的日志；已经记下的保留", null, swBox, null));
         p.put(c1, 0);
 
-        // 筛选
+        // 2 搜索：输入框 + 搜索 + 清除
+        LinearLayout c2 = SettingsUi.card(c);
+        LinearLayout srow = new LinearLayout(c);
+        srow.setOrientation(LinearLayout.HORIZONTAL);
+        srow.setGravity(Gravity.CENTER_VERTICAL);
+        srow.setPadding(dp(c, 16), dp(c, 6), dp(c, 10), dp(c, 6));
+        final android.widget.EditText et = new android.widget.EditText(c);
+        et.setSingleLine(true);
+        et.setBackgroundColor(0x00000000);
+        et.setTextColor(PanelTheme.text(c));
+        et.setHintTextColor(PanelTheme.note(c));
+        et.setHint("搜索：时间、标签、内容、错误…（多个词用空格）");
+        et.setText(p.logQuery);
+        et.setTextSize(15);
+        et.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        et.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(android.widget.TextView v, int actionId, android.view.KeyEvent ev) {
+                p.logQuery = v.getText().toString().trim();
+                p.refreshPage();
+                return true;
+            } });
+        srow.addView(et, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView go = DualUi.label(c, "搜索", 14, DualUi.YELLOW);
+        go.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        go.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8));
+        go.setBackground(DualUi.round(PanelTheme.hover(c), 12, c));
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { p.logQuery = et.getText().toString().trim(); p.refreshPage(); } });
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, -2);
+        gp.leftMargin = dp(c, 8);
+        srow.addView(go, gp);
+        TextView clr = DualUi.label(c, "清除", 13, PanelTheme.sub(c));
+        clr.setPadding(dp(c, 10), dp(c, 8), dp(c, 6), dp(c, 8));
+        clr.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { p.logQuery = ""; p.refreshPage(); } });
+        srow.addView(clr, new LinearLayout.LayoutParams(-2, -2));
+        SettingsUi.addRow(c2, srow);
+        p.put(c2, 6);
+
+        // 3 概览
+        LinearLayout c3 = SettingsUi.card(c);
+        SettingsUi.addRow(c3, SettingsUi.row(c, "共 " + all.size() + " 条记录",
+                "错误 " + errs + " · 警告 " + warns + " · 信息 " + infos, "显示 " + shownAll.size() + " 条", null, null));
+        p.put(c3, 14);
+
+        // 4 标签：按出现次数排，点一下只看这个标签，再点取消
+        java.util.HashMap<String, Integer> tagCount = new java.util.HashMap<String, Integer>();
+        for (AppLog.Entry e : all) {
+            Integer n = tagCount.get(e.tag);
+            tagCount.put(e.tag, n == null ? 1 : n + 1);
+        }
+        List<java.util.Map.Entry<String, Integer>> tags = new ArrayList<java.util.Map.Entry<String, Integer>>(tagCount.entrySet());
+        java.util.Collections.sort(tags, new java.util.Comparator<java.util.Map.Entry<String, Integer>>() {
+            @Override public int compare(java.util.Map.Entry<String, Integer> x, java.util.Map.Entry<String, Integer> y) {
+                return y.getValue() - x.getValue(); } });
+        if (!tags.isEmpty()) {
+            p.put(SettingsUi.subhead(c, "标签（点一下只看这个标签）"), 6);
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(c);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout strip = new LinearLayout(c);
+            strip.setOrientation(LinearLayout.HORIZONTAL);
+            strip.setPadding(dp(c, 16), 0, dp(c, 16), 0);
+            int k = 0;
+            for (final java.util.Map.Entry<String, Integer> t : tags) {
+                if (k++ >= 12) break;
+                final boolean on = t.getKey().equals(p.logTag);
+                TextView chip = DualUi.label(c, t.getKey() + "  " + t.getValue(), 13, on ? 0xFF141414 : PanelTheme.text(c));
+                chip.setPadding(dp(c, 12), dp(c, 7), dp(c, 12), dp(c, 7));
+                chip.setBackground(DualUi.round(on ? DualUi.YELLOW : PanelTheme.hover(c), 14, c));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.rightMargin = dp(c, 8);
+                chip.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { p.logTag = on ? null : t.getKey(); p.refreshPage(); } });
+                strip.addView(chip, lp);
+            }
+            hs.addView(strip);
+            p.put(hs, 8);
+        }
+
+        // 5 级别
         LinearLayout seg = DualUi.seg(c, new String[]{"全部", "警告及以上", "错误"}, p.logFilter, new DualUi.IntCb() {
             @Override public void on(int i) { p.logFilter = i; p.refreshPage(); } });
-        LinearLayout c2 = SettingsUi.card(c);
-        SettingsUi.addRow(c2, SettingsUi.controlRow(c, "显示", "", null, seg));
-        p.put(c2, 8);
+        LinearLayout c5 = SettingsUi.card(c);
+        SettingsUi.addRow(c5, SettingsUi.controlRow(c, "级别", "", null, seg));
+        p.put(c5, 14);
 
-        // 列表：最新的在前，最多显示 LOG_SHOW_MAX 条
-        List<AppLog.Entry> all = AppLog.entries(AppLog.F_ALL);
-        List<AppLog.Entry> filtered = new ArrayList<AppLog.Entry>();
-        for (int i = all.size() - 1; i >= 0; i--) {
-            AppLog.Entry e = all.get(i);
-            if (p.logFilter == 1 && e.level == AppLog.INFO) continue;
-            if (p.logFilter == 2 && e.level != AppLog.ERROR) continue;
-            filtered.add(e);
-        }
-        if (filtered.isEmpty()) {
-            p.put(SettingsUi.note(c, "还没有记录。出现问题时会自动记在这里。"), 18);
+        // 6 列表：按天分组，新的在上；没有结果时给提示
+        if (shownAll.isEmpty()) {
+            p.put(SettingsUi.note(c, terms.length == 0 ? "还没有记录。出现问题时会自动记在这里。"
+                    : "没有找到包含「" + p.logQuery + "」的记录。\n试试换个词，或者清掉标签 / 级别的筛选。"), 18);
         } else {
-            LinearLayout c3 = SettingsUi.card(c);
-            int n = Math.min(LOG_SHOW_MAX, filtered.size());
-            for (int i = 0; i < n; i++) SettingsUi.addRow(c3, logRow(p, c, filtered.get(i)));
-            p.put(c3, 6);
-            if (filtered.size() > n) p.put(SettingsUi.note(c, "共 " + filtered.size() + " 条，这里只显示最近 " + n + " 条；导出可以看全部。"), 8);
+            java.util.LinkedHashMap<String, List<AppLog.Entry>> groups = new java.util.LinkedHashMap<String, List<AppLog.Entry>>();
+            int shownN = 0;
+            for (AppLog.Entry e : shownAll) {
+                if (shownN++ >= LOG_SHOW_MAX) break;
+                String day = LOG_DAY.format(new java.util.Date(e.time));
+                List<AppLog.Entry> l = groups.get(day);
+                if (l == null) { l = new ArrayList<AppLog.Entry>(); groups.put(day, l); }
+                l.add(e);
+            }
+            for (java.util.Map.Entry<String, List<AppLog.Entry>> g : groups.entrySet()) {
+                p.put(SettingsUi.subhead(c, g.getKey() + " · " + g.getValue().size() + " 条"), 14);
+                LinearLayout card = SettingsUi.card(c);
+                for (AppLog.Entry e : g.getValue()) SettingsUi.addRow(card, logRow(p, c, e, terms));
+                p.put(card, 6);
+            }
+            if (shownAll.size() > LOG_SHOW_MAX) {
+                p.put(SettingsUi.note(c, "共 " + shownAll.size() + " 条匹配，这里只显示最近 " + LOG_SHOW_MAX + " 条；导出可以看全部。"), 10);
+            }
         }
 
-        // 操作
-        LinearLayout c4 = SettingsUi.card(c);
-        SettingsUi.addRow(c4, SettingsUi.row(c, "导出全部日志", "导出为文本，可以发给开发者排查问题", null, SettingsUi.chevron(c), new Runnable() {
+        // 7 操作
+        LinearLayout c7 = SettingsUi.card(c);
+        SettingsUi.addRow(c7, SettingsUi.row(c, "复制当前结果", "把现在筛选出来的记录复制到剪贴板（纯文本）", null, SettingsUi.chevron(c),
+                new Runnable() {
+                    @Override public void run() {
+                        StringBuilder sb = new StringBuilder();
+                        for (AppLog.Entry e : shownAll) sb.append(logLine(e)).append('\n');
+                        ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("日志", sb.toString()));
+                        showToast(c, "已复制 " + shownAll.size() + " 条");
+                    } }));
+        SettingsUi.addRow(c7, SettingsUi.row(c, "导出全部日志", "导出为文本，可以发给开发者排查问题", null, SettingsUi.chevron(c), new Runnable() {
             @Override public void run() { exportLog(c); } }));
-        SettingsUi.addRow(c4, SettingsUi.row(c, "清空日志", "只清空记录，不影响设置", null, null, new Runnable() {
+        SettingsUi.addRow(c7, SettingsUi.row(c, "清空日志", "只清空记录，不影响设置", null, null, new Runnable() {
             @Override public void run() { confirmClear(p, c); } }, PanelTheme.danger(c)));
-        p.put(c4, 18);
+        p.put(c7, 18);
     }
 
-    private static View logRow(final SettingsPageView p, final Context c, final AppLog.Entry e) {
+    /** 一条日志：第一行 时间 · 标签 …… 级别；第二行内容（搜索词高亮）。点一下展开 / 收起，长按复制 */
+    private static View logRow(final SettingsPageView p, final Context c, final AppLog.Entry e, final String[] terms) {
         final String key = e.time + "|" + e.tag + "|" + (e.msg.length() > 40 ? e.msg.substring(0, 40) : e.msg);
         boolean expanded = p.expandedLogKeys.contains(key);
-        TextView level = DualUi.label(c, e.levelTitle(), 12.5f, levelColor(c, e.level));
-        level.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        String when = LOG_DF.format(new java.util.Date(e.time));
-        String title = when + "  " + e.tag + (e.prev ? "  · 上次运行" : "");
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(c, 16), dp(c, 12), dp(c, 14), dp(c, 12));
+
+        LinearLayout top = new LinearLayout(c);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t1 = DualUi.label(c, LOG_DF.format(new java.util.Date(e.time)), 12, PanelTheme.sub(c));
+        t1.setTypeface(android.graphics.Typeface.MONOSPACE);
+        top.addView(t1, new LinearLayout.LayoutParams(-2, -2));
+        TextView tg = DualUi.label(c, "  " + e.tag + (e.prev ? "  · 上次运行" : ""), 12, PanelTheme.text(c));
+        tg.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        top.addView(tg, new LinearLayout.LayoutParams(0, -2, 1f));
+        int lc = levelColor(c, e.level);
+        TextView badge = DualUi.label(c, e.levelTitle(), 11, lc);
+        badge.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        badge.setPadding(dp(c, 8), dp(c, 2), dp(c, 8), dp(c, 2));
+        badge.setBackground(DualUi.round(0x33000000 | (lc & 0x00FFFFFF), 10, c));
+        top.addView(badge, new LinearLayout.LayoutParams(-2, -2));
+        box.addView(top, new LinearLayout.LayoutParams(-1, -2));
+
         String shown = expanded ? e.msg : collapse(e.msg);
-        final String full = e.msg;
-        final String fullTitle = title;
-        View row = SettingsUi.row(c, title, shown, null, level, new Runnable() {
-            @Override public void run() {
+        TextView msg = DualUi.label(c, "", 14, PanelTheme.text(c));
+        msg.setText(logHighlight(shown, terms));
+        msg.setLineSpacing(dp(c, 2), 1f);
+        msg.setPadding(0, dp(c, 6), 0, 0);
+        box.addView(msg, new LinearLayout.LayoutParams(-1, -2));
+
+        box.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
                 if (p.expandedLogKeys.contains(key)) p.expandedLogKeys.remove(key); else p.expandedLogKeys.add(key);
                 p.refreshPage();
             } });
-        row.setOnLongClickListener(new View.OnLongClickListener() {
+        box.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
                 ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("澄影日志", fullTitle + "\n" + full));
-                p.hint("已复制这一条");
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("澄影日志", logLine(e)));
+                showToast(c, "已复制这一条");
                 return true;
             } });
-        return row;
+        return box;
     }
 
     private static int levelColor(Context c, int level) {

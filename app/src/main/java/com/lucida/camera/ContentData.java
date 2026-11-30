@@ -18,6 +18,14 @@ final class ContentData {
         List<UpdateEntry> all = new ArrayList<UpdateEntry>();
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("故障报错日志：搜索", "页面顶部有搜索框和「搜索」按钮，输入时间、标签、内容或级别（错误 / 警告 / 信息）都能找到；多个词用空格隔开，需要同时命中。「清除」恢复全部。"));
+            it.add(new UpdateItem("故障报错日志：高亮与分组", "搜索结果里命中的文字用黄色底标出；列表按天分组，每天显示条数。"));
+            it.add(new UpdateItem("故障报错日志：概览与标签", "顶部显示共几条、错误 / 警告 / 信息各几条、当前显示几条；标签横向排列，点一下只看这个标签。"));
+            it.add(new UpdateItem("故障报错日志：操作", "新增「复制当前结果」（复制你现在筛选出来的内容）；导出全部、清空保留。"));
+            all.add(new UpdateEntry("2.9.0", "2026-11-28", "new", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("设置删减", "删除「倍率镜头切换」和「登录账号」。"));
             it.add(new UpdateItem("设置页说明", "版本号 2.8.0 只包含设置删减，其余与 2.7.4 相同。"));
             all.add(new UpdateEntry("2.8.0", "2026-11-28", "new", it));
