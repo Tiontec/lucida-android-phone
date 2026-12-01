@@ -18,6 +18,18 @@ final class ContentData {
         List<UpdateEntry> all = new ArrayList<UpdateEntry>();
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("启动画面（新）", "打开 App 时先显示图标和澄影文字，停约 1 秒，再用波浪平滑过渡到拍摄界面（不需要的话可以关掉）。"));
+            it.add(new UpdateItem("启动动画开关", "设置 → 外观 → 启动动画，默认关闭；关闭时快速打开，和以前一样。安卓 7.0 以下、或不支持 OpenGL ES 3.0 的手机直接快速打开。"));
+            all.add(new UpdateEntry("3.0.0", "2026-12-02", "new", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("切换动效（新）", "在「设置」和「故障报告」之间切换时，出现波浪过场：旧页面被波浪扫走，新页面从光源处露出来；返回时波浪收回光源。前进约 3.6 秒，返回约 2.5 秒。"));
+            it.add(new UpdateItem("说明", "动效需要安卓 13 及以上、并且手机支持 OpenGL ES 3.0；不支持时仍是原来的滑动切换。苹果版本的动效还没做，将在下一版加上。"));
+            all.add(new UpdateEntry("2.10.0", "2026-12-01", "new", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("故障报错日志：搜索", "页面顶部有搜索框和「搜索」按钮，输入时间、标签、内容或级别（错误 / 警告 / 信息）都能找到；多个词用空格隔开，需要同时命中。「清除」恢复全部。"));
             it.add(new UpdateItem("故障报错日志：高亮与分组", "搜索结果里命中的文字用黄色底标出；列表按天分组，每天显示条数。"));
             it.add(new UpdateItem("故障报错日志：概览与标签", "顶部显示共几条、错误 / 警告 / 信息各几条、当前显示几条；标签横向排列，点一下只看这个标签。"));

@@ -26,6 +26,15 @@ final class SettingsData {
             List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
             {
                 List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
+                List<String> notes = new ArrayList<String>();
+                items.add(new SettingsRegistry.Item("splash", "启动动画", "打开 App 时先显示图标和澄影文字，再用波浪过渡到拍摄界面。关闭时快速打开", SettingsRegistry.T_SWITCH, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "0", opts, notes, "", false, false, "sparkles", 0, 0));
+            }
+            groups.add(new SettingsRegistry.Group("", "", items));
+        }
+        {
+            List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
+            {
+                List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
                 opts.add(new SettingsRegistry.Option("mid", "原中版", "默认皮肤", "原中版", false));
                 opts.add(new SettingsRegistry.Option("fish", "大肥鱼", "带角色的皮肤", "大肥鱼", false));
                 List<String> notes = new ArrayList<String>();

@@ -3,6 +3,8 @@ package com.lucida.camera;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -31,6 +33,8 @@ final class DualSettingsView extends FrameLayout {
     private View orderOverlay;
     private int toastGen;
     private boolean animating;
+    /** 「故障报告」页面（用来判断返回时要不要播波浪） */
+    private SettingsPageView logPage;
 
     DualSettingsView(final Context c, final DualPrefs p, final Host host) {
         super(c);
@@ -96,6 +100,10 @@ final class DualSettingsView extends FrameLayout {
         if (animating) return;
         final SettingsPageView from = stack.get(stack.size() - 1);
         final SettingsPageView to = new SettingsPageView(this, kind, arg);
+        if (kind == SettingsPageView.PAGE && "log".equals(arg)) {
+            logPage = to;
+            if (waveOk()) { pushWave(from, to, getWidth(), getHeight()); return; }
+        }
         stack.add(to);
         pages.addView(to, new FrameLayout.LayoutParams(-1, -1));
         final float w = Math.max(1, getWidth());
@@ -112,6 +120,8 @@ final class DualSettingsView extends FrameLayout {
         if (orderOverlay != null) { closeOrder(); return; }
         if (stack.size() <= 1) { host.onClose(); return; }
         if (animating) return;
+        final SettingsPageView cur = stack.get(stack.size() - 1);
+        if (cur == logPage && waveOk()) { backWave(cur, stack.get(stack.size() - 2), getWidth(), getHeight()); return; }
         final SettingsPageView top = stack.remove(stack.size() - 1);
         final SettingsPageView under = stack.get(stack.size() - 1);
         under.rebuild();                 // 右侧的当前值要刷新
@@ -122,6 +132,62 @@ final class DualSettingsView extends FrameLayout {
         top.animate().translationX(w).setDuration(220).setListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator a) { animating = false; pages.removeView(top); }
         }).start();
+    }
+
+    // ───── 切换波浪：设置 ⇄ 故障报告（前进 3.62 秒，返回 2.5 秒）─────
+
+    private boolean waveOk() { return WaveTransitionView.supported(getContext()) && getWidth() > 0 && getHeight() > 0; }
+
+    private static Bitmap shot(View v, int w, int h) {
+        Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        v.draw(new Canvas(bm));
+        return bm;
+    }
+
+    /** 把还没放进页面栈的页面排好版，再截一张图 */
+    private static Bitmap shotPage(SettingsPageView pg, int w, int h) {
+        pg.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        pg.layout(0, 0, w, h);
+        pg.setTranslationX(0f);
+        return shot(pg, w, h);
+    }
+
+    /** 设置 → 故障报告：播前进波浪，结束后把故障报告页正式放进栈里 */
+    private void pushWave(SettingsPageView from, final SettingsPageView to, int w, int h) {
+        final float dens = getResources().getDisplayMetrics().density;
+        Bitmap oldBm = shot(pages, w, h);
+        Bitmap newBm = shotPage(to, w, h);
+        animating = true;
+        final WaveTransitionView[] box = new WaveTransitionView[1];
+        box[0] = new WaveTransitionView(getContext(), oldBm, newBm, w / dens, true, new Runnable() {
+            @Override public void run() {
+                removeView(box[0]);
+                stack.add(to);
+                pages.addView(to, new FrameLayout.LayoutParams(-1, -1));
+                animating = false;
+            } });
+        addView(box[0], new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    /** 故障报告 → 设置：播返回波浪，结束后收掉故障报告页 */
+    private void backWave(final SettingsPageView top, SettingsPageView under, int w, int h) {
+        final float dens = getResources().getDisplayMetrics().density;
+        under.rebuild();                             // 右侧的当前值要刷新
+        // 返回时画面要反过来：纹理 0 = 波收回后露出的（设置），纹理 1 = 现在看到的（故障报告）。
+        // 之前把两张图传反了，所以一开始就先显示设置，再播动画。
+        Bitmap contentBm = shotPage(under, w, h);    // 要回到的：设置
+        Bitmap revealedBm = shot(pages, w, h);       // 现在看到的：故障报告（此时最上层是它）
+        animating = true;
+        final WaveTransitionView[] box = new WaveTransitionView[1];
+        box[0] = new WaveTransitionView(getContext(), contentBm, revealedBm, w / dens, false, new Runnable() {
+            @Override public void run() {
+                removeView(box[0]);
+                stack.remove(top);
+                pages.removeView(top);
+                logPage = null;
+                animating = false;
+            } });
+        addView(box[0], new FrameLayout.LayoutParams(-1, -1));
     }
 
     void openOrder() {
