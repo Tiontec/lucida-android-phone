@@ -18,6 +18,12 @@ final class ContentData {
         List<UpdateEntry> all = new ArrayList<UpdateEntry>();
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("设置 ⇄ 故障报告的波浪改成实时版", "进入故障报告时，页面直接放好，波浪扫过的地方露出真实的故障报告页；返回时波浪收回，露出设置页。两个方向都是边播边能点。"));
+            it.add(new UpdateItem("中途返回更顺", "进入的波浪还没播完就按返回，会从当前位置直接倒放回设置，不再直接跳回拍摄界面。"));
+            all.add(new UpdateEntry("3.1.0", "2026-12-03", "new", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("启动画面（新）", "打开 App 时先显示图标和澄影文字，停约 1 秒，再用波浪平滑过渡到拍摄界面（不需要的话可以关掉）。"));
             it.add(new UpdateItem("启动动画开关", "设置 → 外观 → 启动动画，默认关闭；关闭时快速打开，和以前一样。安卓 7.0 以下、或不支持 OpenGL ES 3.0 的手机直接快速打开。"));
             all.add(new UpdateEntry("3.0.0", "2026-12-02", "new", it));
@@ -562,13 +568,6 @@ final class ContentData {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("", "加回「原相机拍 HEIC」。"));
             all.add(new UpdateEntry("3.1.1", "2026年10月21日", "old", it));
-        }
-        {
-            List<UpdateItem> it = new ArrayList<UpdateItem>();
-            it.add(new UpdateItem("摄像头检测", "自动检测手机的摄像头，分成超广角、主摄、长焦，可在「更多设置 → 摄像头检测」查看。"));
-            it.add(new UpdateItem("变焦放大取景框", "高倍变焦时画面左上角出现小取景框，可选「大于 10× / 20× / 25× 显示」，默认大于 10×。"));
-            it.add(new UpdateItem("版本更新", "「更多设置」里新增「版本更新」，更新弹窗只弹一次。"));
-            all.add(new UpdateEntry("3.1.0", "2026年10月21日", "old", it));
         }
         return all;
     }

@@ -33,6 +33,9 @@ final class DualSettingsView extends FrameLayout {
     private View orderOverlay;
     private int toastGen;
     private boolean animating;
+    /** 正在播的覆盖层，以及它是不是前进（前进中途按返回要倒放） */
+    private WaveTransitionView waveBox;
+    private boolean waveForward;
     /** 「故障报告」页面（用来判断返回时要不要播波浪） */
     private SettingsPageView logPage;
 
@@ -117,9 +120,12 @@ final class DualSettingsView extends FrameLayout {
 
     /** 左上角返回 / 系统返回键：预设顺序页 → 子页 → 关闭设置 */
     void back() {
+        if (animating) {                                   // 动画中途按返回：前进中就从当前位置倒放
+            if (waveBox != null && waveForward) waveBox.reverse();
+            return;
+        }
         if (orderOverlay != null) { closeOrder(); return; }
         if (stack.size() <= 1) { host.onClose(); return; }
-        if (animating) return;
         final SettingsPageView cur = stack.get(stack.size() - 1);
         if (cur == logPage && waveOk()) { backWave(cur, stack.get(stack.size() - 2), getWidth(), getHeight()); return; }
         final SettingsPageView top = stack.remove(stack.size() - 1);
@@ -153,40 +159,50 @@ final class DualSettingsView extends FrameLayout {
     }
 
     /** 设置 → 故障报告：播前进波浪，结束后把故障报告页正式放进栈里 */
+    /** 设置 → 故障报告（实时版）：故障报告页直接放进栈（不做滑动），覆盖层用设置的截图「收回」，
+     *  波浪扫过的地方露出真实的故障报告页。播的过程中按返回，从当前位置倒放（见 back）。 */
     private void pushWave(SettingsPageView from, final SettingsPageView to, int w, int h) {
         final float dens = getResources().getDisplayMetrics().density;
-        Bitmap oldBm = shot(pages, w, h);
-        Bitmap newBm = shotPage(to, w, h);
+        Bitmap settingsBm = shot(pages, w, h);                       // 现在看到的（设置）：作为波浪要带走的画面
+        stack.add(to);
+        pages.addView(to, new FrameLayout.LayoutParams(-1, -1));   // 故障报告页直接放好，底下是真实页面
         animating = true;
+        waveForward = true;
         final WaveTransitionView[] box = new WaveTransitionView[1];
-        box[0] = new WaveTransitionView(getContext(), oldBm, newBm, w / dens, true, new Runnable() {
+        box[0] = new WaveTransitionView(getContext(), settingsBm, null, w / dens, true, new Runnable() {
             @Override public void run() {
                 removeView(box[0]);
-                stack.add(to);
-                pages.addView(to, new FrameLayout.LayoutParams(-1, -1));
+                waveBox = null;
+                waveForward = false;
                 animating = false;
+                if (!box[0].endedRevealed()) {                     // 中途返回倒放到了设置那一侧：故障报告页不要了
+                    stack.remove(to);
+                    pages.removeView(to);
+                    logPage = null;
+                }
             } });
+        waveBox = box[0];
         addView(box[0], new FrameLayout.LayoutParams(-1, -1));
     }
 
-    /** 故障报告 → 设置：播返回波浪，结束后收掉故障报告页 */
+    /** 故障报告 → 设置（实时版）：故障报告页留在下面，覆盖层从它开始收回，收完露出设置，再把故障报告页移走 */
     private void backWave(final SettingsPageView top, SettingsPageView under, int w, int h) {
         final float dens = getResources().getDisplayMetrics().density;
-        under.rebuild();                             // 右侧的当前值要刷新
-        // 返回时画面要反过来：纹理 0 = 波收回后露出的（设置），纹理 1 = 现在看到的（故障报告）。
-        // 之前把两张图传反了，所以一开始就先显示设置，再播动画。
-        Bitmap contentBm = shotPage(under, w, h);    // 要回到的：设置
-        Bitmap revealedBm = shot(pages, w, h);       // 现在看到的：故障报告（此时最上层是它）
+        under.rebuild();                                             // 右侧的当前值要刷新
+        Bitmap settingsBm = shotPage(under, w, h);                   // 要回到的（设置）：作为波浪收回后露出的画面
         animating = true;
+        waveForward = false;
         final WaveTransitionView[] box = new WaveTransitionView[1];
-        box[0] = new WaveTransitionView(getContext(), contentBm, revealedBm, w / dens, false, new Runnable() {
+        box[0] = new WaveTransitionView(getContext(), settingsBm, null, w / dens, false, new Runnable() {
             @Override public void run() {
                 removeView(box[0]);
+                waveBox = null;
                 stack.remove(top);
                 pages.removeView(top);
                 logPage = null;
                 animating = false;
             } });
+        waveBox = box[0];
         addView(box[0], new FrameLayout.LayoutParams(-1, -1));
     }
 

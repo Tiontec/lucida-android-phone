@@ -1285,7 +1285,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
     // ───── 启动画面（3.0.0）：图标 + 澄影文字，停一会儿，波浪过渡到拍摄界面（设置里默认关闭）─────
     private void startSplashIfOn() {
         if (!new SettingsStore(prefs).bool("splash")) return;                          // 关闭：快速打开
-        if (android.os.Build.VERSION.SDK_INT < 26 || !WaveTransitionView.supported(this)) return;   // 截相机画面要 API 26；不支持波浪的手机直接进
+        if (!WaveTransitionView.supported(this)) return;                               // 不支持波浪的手机直接进
         final FrameLayout sp = new FrameLayout(this);
         sp.setBackgroundColor(0xFF0B0E1C);                                             // LaunchBG = #0B0E1C
         android.widget.ImageView logo = new android.widget.ImageView(this);
@@ -1308,33 +1308,25 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
     private void playSplashWave(final FrameLayout sp) {
         final int w = root.getWidth(), h = root.getHeight();
         if (w <= 0 || h <= 0) { sp.setVisibility(View.GONE); return; }
-        // 1) 启动画面截图（波浪要带走的）
+        // 1) 只截启动画面这一侧（静态内容，View.draw 就能画）。
+        // 2) 拍摄界面不再截图：波浪层是一个透明 GL 覆盖层，扫过的区域直接露出
+        //    下面真实的拍摄界面（相机预览是活的），动画没结束就能点快门 / 变焦 / 设置。
+        //    原来给 SurfaceView 补截图的 PixelCopy 整段不需要了（API 26 门槛随之取消）。
         final Bitmap launchBm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         sp.draw(new Canvas(launchBm));
-        // 2) 拍摄界面截图：只在这几行同步代码里把启动画面藏起来，中间不会画出任何一帧，所以屏幕上不会闪
-        final Bitmap camBm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        sp.setVisibility(View.GONE);
-        root.draw(new Canvas(camBm));
-        sp.setVisibility(View.VISIBLE);
-        // 3) 相机预览是 SurfaceView，View.draw 画不出来：用 PixelCopy 单独截下来，贴到拍摄界面截图的对应位置
-        final int[] svLoc = new int[2], rootLoc = new int[2];
-        sv.getLocationInWindow(svLoc);
-        root.getLocationInWindow(rootLoc);
-        final int px = svLoc[0] - rootLoc[0], py = svLoc[1] - rootLoc[1];
-        final Bitmap prevBm = Bitmap.createBitmap(Math.max(1, sv.getWidth()), Math.max(1, sv.getHeight()), Bitmap.Config.ARGB_8888);
-        android.view.PixelCopy.request(sv, prevBm, new android.view.PixelCopy.OnPixelCopyFinishedListener() {
-            @Override public void onPixelCopyFinished(int result) {
-                if (result == android.view.PixelCopy.SUCCESS) new Canvas(camBm).drawBitmap(prevBm, px, py, null);
-                startSplashWave(sp, launchBm, camBm, w);                               // 预览截失败也照样播（预览区域是黑的）
-            } }, new android.os.Handler(android.os.Looper.getMainLooper()));
+        startSplashWave(sp, launchBm, w);
     }
 
-    private void startSplashWave(final FrameLayout sp, Bitmap launchBm, Bitmap camBm, int w) {
+    private void startSplashWave(final FrameLayout sp, Bitmap launchBm, int w) {
         final float dens = getResources().getDisplayMetrics().density;
         final WaveTransitionView[] box = new WaveTransitionView[1];
-        box[0] = new WaveTransitionView(DualCameraActivity.this, launchBm, camBm, w / dens, true, new Runnable() {
-            @Override public void run() { root.removeView(box[0]); root.removeView(sp); } });
-        root.addView(box[0], new FrameLayout.LayoutParams(-1, -1));                 // 波浪：启动画面 → 拍摄界面
+        box[0] = new WaveTransitionView(DualCameraActivity.this, launchBm, null, w / dens, true, new Runnable() {
+            @Override public void run() { root.removeView(box[0]); root.removeView(sp); } },
+            new Runnable() {
+                // GL 层第一帧已把启动画面画出来，这时才撤掉真正的启动画面视图：
+                // 它一撤，下面可交互的真实界面就从波浪扫过的区域露出来了
+                @Override public void run() { sp.setVisibility(View.GONE); } });
+        root.addView(box[0], new FrameLayout.LayoutParams(-1, -1));                 // 波浪：启动画面 →（透出）真实拍摄界面
     }
 
     /** 变焦放大取景框：按当前变焦和设置里的档位刷新 */

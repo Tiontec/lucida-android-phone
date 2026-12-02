@@ -31,6 +31,10 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
         private final Context act;
         private final Bitmap pageOld, pageNew;
         private final Runnable onDone;
+        /** 实时版：pageNew 传 null 时为 true —— revealed 一侧不画截图，透出 GL 层下面真实的界面。 */
+        private final boolean liveBelow;
+        private Runnable onFirstFrame;
+        private boolean firstFrameDone, doneFired;
         private final float[] srcRect = new float[4];
         private final float LW;
         private float LH = 916f, pixRatio = 2f;
@@ -38,7 +42,11 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
 
         // 模式：0 工作 1 酒馆
         private volatile int mode = 0;
-        private void finish() { if (onDone != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(onDone); }
+        private void finish() {
+            if (onDone == null || doneFired) return;
+            doneFired = true;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(onDone);
+        }
         private volatile boolean waveActive = false;
         private volatile double waveSign = 1;   // +1 往 1（去酒馆），-1 往 0（回工作）
         private volatile double waveStartP = 0;
@@ -59,9 +67,17 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
         private int bw, bh; // 1x 逻辑分辨率
 
         WaveRenderer(Context a, Bitmap oldPage, Bitmap newPage, float logicalWidth, boolean forward, Runnable onDone) {
+            this(a, oldPage, newPage, logicalWidth, forward, onDone, null);
+        }
+
+        /** 实时版构造：newPage 传 null（revealed 一侧透出真实界面），onFirstFrame 在第一帧上屏后回调（主线程）。 */
+        WaveRenderer(Context a, Bitmap oldPage, Bitmap newPage, float logicalWidth, boolean forward,
+                     Runnable onDone, Runnable onFirstFrame) {
             act = a;
             pageOld = oldPage; pageNew = newPage; LW = logicalWidth;
             this.onDone = onDone;
+            liveBelow = (newPage == null);
+            this.onFirstFrame = onFirstFrame;
             waveSign = forward ? 1 : -1;
             waveStartP = forward ? 0 : 1;
             waveStartNs = System.nanoTime();
@@ -70,6 +86,11 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
         }
 
         /** 底部整条区域都能点：命中即直接切换，动画中途再点原地反向。 */
+        /** 是否还在播（已经播完就返回 false） */
+        boolean isWaving() { return waveActive; }
+        /** 最后停在哪一侧：true = 停在故障报告（mode 1），false = 停在设置（mode 0） */
+        boolean endedRevealed() { return mode == 1; }
+
         void onTap(float x, float y) {
             float ly = y / pixRatio;
             if (ly >= LH - 120) toggleMode();
@@ -208,12 +229,19 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
             int fs = compile(GLES30.GL_FRAGMENT_SHADER,
                 "#version 300 es\nprecision highp float;\nin vec2 vUV;\nuniform sampler2D uTex;\n" +
                 "uniform vec2 uStep;\nuniform float uW0;\nuniform float uW1;\nuniform float uW2;\nuniform float uW3;\nout vec4 o;\n" +
+                // alpha 也要跟着高斯核走：实时版 revealed 一侧是全透明贴图，
+                // 模糊副本的 alpha 为 0，镜片着色器就不会在真实界面上盖一层黑幕
                 "void main(){\n" +
-                "  vec3 a = texture(uTex, vUV).rgb * uW0;\n" +
-                "  a += (texture(uTex, vUV + uStep).rgb + texture(uTex, vUV - uStep).rgb) * uW1;\n" +
-                "  a += (texture(uTex, vUV + uStep*2.0).rgb + texture(uTex, vUV - uStep*2.0).rgb) * uW2;\n" +
-                "  a += (texture(uTex, vUV + uStep*3.0).rgb + texture(uTex, vUV - uStep*3.0).rgb) * uW3;\n" +
-                "  o = vec4(a, 1.0);\n}\n");
+                "  vec4 s0 = texture(uTex, vUV);\n" +
+                "  vec3 a = s0.rgb * uW0;\n" +
+                "  float al = s0.a * uW0;\n" +
+                "  vec4 s1 = texture(uTex, vUV + uStep); a += s1.rgb * uW1; al += s1.a * uW1;\n" +
+                "  vec4 s2 = texture(uTex, vUV - uStep); a += s2.rgb * uW1; al += s2.a * uW1;\n" +
+                "  vec4 s3 = texture(uTex, vUV + uStep*2.0); a += s3.rgb * uW2; al += s3.a * uW2;\n" +
+                "  vec4 s4 = texture(uTex, vUV - uStep*2.0); a += s4.rgb * uW2; al += s4.a * uW2;\n" +
+                "  vec4 s5 = texture(uTex, vUV + uStep*3.0); a += s5.rgb * uW3; al += s5.a * uW3;\n" +
+                "  vec4 s6 = texture(uTex, vUV - uStep*3.0); a += s6.rgb * uW3; al += s6.a * uW3;\n" +
+                "  o = vec4(a, al);\n}\n");
             int p = link(vs, fs);
             GLES30.glDeleteShader(vs);
             GLES30.glDeleteShader(fs);
@@ -276,13 +304,21 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
         private void buildTextures() {
             for (int i = 0; i < 2; i++) {
                 Bitmap bm = (i == 0) ? pageOld : pageNew;
-                texSharp[i] = newTex(bm.getWidth(), bm.getHeight());
-                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texSharp[i]);
-                ByteBuffer pb = ByteBuffer.allocateDirect(bm.getByteCount()).order(ByteOrder.nativeOrder());
-                bm.copyPixelsToBuffer(pb);
-                pb.position(0);
-                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, bm.getWidth(), bm.getHeight(), 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pb);
-                bm.recycle();
+                if (bm == null) {
+                    // 实时版：revealed 一侧用 1×1 全透明贴图顶位，扫过的区域什么都不画，透出真实界面
+                    texSharp[i] = newTex(1, 1);
+                    ByteBuffer zb = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder());
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texSharp[i]);
+                    GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, 1, 1, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, zb);
+                } else {
+                    texSharp[i] = newTex(bm.getWidth(), bm.getHeight());
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texSharp[i]);
+                    ByteBuffer pb = ByteBuffer.allocateDirect(bm.getByteCount()).order(ByteOrder.nativeOrder());
+                    bm.copyPixelsToBuffer(pb);
+                    pb.position(0);
+                    GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, bm.getWidth(), bm.getHeight(), 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pb);
+                    bm.recycle();
+                }
                 texNear[i] = newTex(bw, bh);
                 fboNear[i] = newFbo(texNear[i]);
                 texFar[i] = newTex(bw, bh);
@@ -295,11 +331,16 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
         }
 
         /** 两遍高斯：sigma 7 → near，sigma 18 → far（1 逻辑像素刻度）。 */
-        private void blurPage(int page) {
-            blurPass(texSharp[page], fboTemp[0], bw, bh, 1, 0, 7);
-            blurPass(texTemp, fboNear[page], bw, bh, 0, 1, 7);
-            blurPass(texSharp[page], fboTemp[0], bw, bh, 1, 0, 18);
-            blurPass(texTemp, fboFar[page], bw, bh, 0, 1, 18);
+        /** 模糊半径（像素）：微模糊 4，无模糊 0.01（管线保持不变，只是几乎不模糊）。由 WaveTransitionView 按设置写入。 */
+    static volatile double BLUR_R = 4.0;
+    private static double nearSigma() { return Math.max(0.01, Math.min(7.0, BLUR_R * 0.4)); }
+    private static double farSigma() { return Math.max(0.01, BLUR_R); }
+
+    private void blurPage(int page) {
+            blurPass(texSharp[page], fboTemp[0], bw, bh, 1, 0, (float) nearSigma());
+            blurPass(texTemp, fboNear[page], bw, bh, 0, 1, (float) nearSigma());
+            blurPass(texSharp[page], fboTemp[0], bw, bh, 1, 0, (float) farSigma());
+            blurPass(texTemp, fboFar[page], bw, bh, 0, 1, (float) farSigma());
         }
 
         private void blurPass(int srcTex, int dstFbo, int w, int h, float dx, float dy, float sigma) {
@@ -420,10 +461,15 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
         // ---- 帧循环 ----
         @Override
         public void onDrawFrame(GL10 gl) {
+            // 实时版：清成全透明，扫过的区域才能透出 GL 层下面的真实界面
             GLES30.glViewport(0, 0, surfW, surfH);
-            GLES30.glClearColor(0f, 0f, 0f, 1f);
+            GLES30.glClearColor(0f, 0f, 0f, liveBelow ? 0f : 1f);
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
-            if (!shadersOk) { drawPlain(texSharp[mode], 1f); return; }
+            if (!firstFrameDone && onFirstFrame != null) {                       // 第一帧已上屏：回调主线程（撤掉真正的启动画面）
+                firstFrameDone = true;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(onFirstFrame);
+            }
+            if (!shadersOk) { drawPlain(texSharp[mode], 1f); if (liveBelow) finish(); return; }
 
             double p = 0;
             boolean active = waveActive;
@@ -443,7 +489,10 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
                 drawPlain(contentTex, 1f);
             } else {
                 GLES30.glEnable(GLES30.GL_BLEND);
-                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+                // alpha 通道按「覆盖度」合成（rgb 仍是普通 over）：实时版的透明区域
+                // 要被系统按 premultiplied 正确合成到下层真实界面上
+                GLES30.glBlendFuncSeparate(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+                                           GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
                 drawLens(revealedTex, texNear[1], texFar[1], f, -1);
                 if (!f.hasCleared) drawLens(contentTex, texNear[0], texFar[0], f, 1);
                 GLES30.glDisable(GLES30.GL_BLEND);
@@ -470,7 +519,7 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
             GLES30.glUniform4f(loc(progLens, "uShape"), (float) f.squash, (float) f.time, (float) f.swell, (float) f.tilt);
             GLES30.glUniform4f(loc(progLens, "uMotion"), (float) f.energy, (float) f.gravity, 0, (float) f.hold);
             GLES30.glUniform4f(loc(progLens, "uLens"), (float) WaveMath.AMPLITUDE, (float) WaveMath.LENS_WIDTH, (float) WaveMath.ABERRATION, side);
-            GLES30.glUniform4f(loc(progLens, "uBlur"), (float) WaveMath.BLUR, (float) WaveMath.BLUR_AHEAD, (float) WaveMath.BLUR_BEHIND, f.launched ? 1 : 0);
+            GLES30.glUniform4f(loc(progLens, "uBlur"), (float) Math.max(0.01, BLUR_R), (float) WaveMath.BLUR_AHEAD, (float) WaveMath.BLUR_BEHIND, f.launched ? 1 : 0);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sharp);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);

@@ -35,6 +35,17 @@ final class SettingsData {
             List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
             {
                 List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
+                opts.add(new SettingsRegistry.Option("soft", "微模糊", "微微模糊加折射（默认）", "微模糊", false));
+                opts.add(new SettingsRegistry.Option("clear", "无模糊", "只有折射，没有模糊", "无模糊", false));
+                List<String> notes = new ArrayList<String>();
+                items.add(new SettingsRegistry.Item("waveBlur", "波浪动效", "所有波浪动画（开屏、设置与故障报告之间）是否带微模糊。默认微模糊", SettingsRegistry.T_RADIO, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "soft", opts, notes, "", false, false, "waveform", 0, 0));
+            }
+            groups.add(new SettingsRegistry.Group("", "", items));
+        }
+        {
+            List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
+            {
+                List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
                 opts.add(new SettingsRegistry.Option("mid", "原中版", "默认皮肤", "原中版", false));
                 opts.add(new SettingsRegistry.Option("fish", "大肥鱼", "带角色的皮肤", "大肥鱼", false));
                 List<String> notes = new ArrayList<String>();
