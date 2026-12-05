@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -38,6 +39,10 @@ final class DualFunctionsView extends FrameLayout {
         int flashMode();
         /** 切到下一档，返回新的模式 */
         int cycleFlash();
+        /** 关掉面板后打开「滤镜影调」卡片（录制中由 Activity 提示并拒绝） */
+        void openFilter();
+        /** 关掉面板后进入「360° 全景」页面（导入 / 查看 / 导出） */
+        void openPano();
         /** 倒计时当前秒数（0 / 3 / 5 / 10） */
         int timerSec();
         /** 切到下一档，返回新的秒数 */
@@ -64,6 +69,17 @@ final class DualFunctionsView extends FrameLayout {
     private float curH;                       // 面板当前高度（px）
     private boolean laidOut, closing;
     private ValueAnimator anim;
+    private GradientDrawable sheetBg;
+    /** 缩放展开（zoom transition 技能包）：返回「触发按钮」在本视图坐标里的矩形；不设就用原来的抽屉动画 */
+    interface RectSource { Rect get(); }
+    private RectSource zoomSrc;
+    private int zoomSrcRadius;
+    void setZoomSource(RectSource s, int radiusPx) { zoomSrc = s; zoomSrcRadius = radiusPx; }
+    private boolean zoomOn() {
+        if (zoomSrc == null) return false;
+        try { return android.provider.Settings.Global.getFloat(getContext().getContentResolver(),
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f; } catch (Throwable t) { return true; }   // 系统关了动画：退化为原来的
+    }
     private boolean shownDual; private String shownFail = "";
     private int toastGen;
 
@@ -90,6 +106,7 @@ final class DualFunctionsView extends FrameLayout {
         bgd.setCornerRadius(DualUi.dp(c, 34));
         if (DualUi.glass) bgd.setStroke(Math.max(1, DualUi.dp(c, 1)), 0x59FFFFFF);
         sheet.setBackground(bgd);
+        sheetBg = bgd;
         sheet.setClipToOutline(true);
         sheet.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM);
@@ -137,6 +154,7 @@ final class DualFunctionsView extends FrameLayout {
             if (it.action == PanelRegistry.A_TOGGLE_DUAL) t.glyph.setActive(host.isDual());
             if (it.action == PanelRegistry.A_CYCLE_FLASH) t.glyph.setActive(host.flashMode() != 0);
             if (it.action == PanelRegistry.A_CYCLE_TIMER) t.glyph.setActive(host.timerSec() != 0);
+            if (it.action == PanelRegistry.A_OPEN_FILTER) t.glyph.setActive(FilterState.on());
         }
         shownDual = host.isDual();
 
@@ -178,6 +196,20 @@ final class DualFunctionsView extends FrameLayout {
             laidOut = true;
             post(new Runnable() { @Override public void run() {      // 布局过程里不直接改布局，等一下再开始入场动画
                 computeMetrics();
+                if (zoomOn()) {
+                    // 面板先按最终位置排好版，布局完成、第一帧绘制之前再开始缩放：起点正好盖在按钮上，不会闪一帧
+                    setHeightPx(hMin);
+                    content.setAlpha(0f);
+                    sheet.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                        @Override public boolean onPreDraw() {
+                            sheet.getViewTreeObserver().removeOnPreDrawListener(this);
+                            ZoomSheetAnim.inNow(sheet, zoomSrc.get(), null, sheetBg, zoomSrcRadius, DualUi.dp(getContext(), 34),
+                                    new View[]{content}, null);
+                            return true;
+                        }
+                    });
+                    return;
+                }
                 setHeightPx(0);
                 ValueAnimator a = ValueAnimator.ofFloat(0f, hMin);
                 a.setDuration(420); a.setInterpolator(new OvershootInterpolator(0.8f));
@@ -286,6 +318,16 @@ final class DualFunctionsView extends FrameLayout {
     private void dismiss(final Runnable then) {
         if (closing) return;
         closing = true;
+        if (zoomOn()) {
+            // 缩回「现在」的按钮位置；先缓后快，没有回弹
+            if (anim != null) anim.cancel();
+            dim.animate().alpha(0f).setDuration(ZoomSheetAnim.OUT_MS).start();
+            ZoomSheetAnim.out(sheet, zoomSrc.get(), null, sheetBg, zoomSrcRadius, DualUi.dp(getContext(), 34),
+                    new View[]{content}, new Runnable() { @Override public void run() {
+                        if (then != null) then.run(); else onClose.run();
+                    } });
+            return;
+        }
         animateTo(0f, 260, new Runnable() { @Override public void run() {
             if (then != null) then.run(); else onClose.run();
         } });
@@ -321,6 +363,10 @@ final class DualFunctionsView extends FrameLayout {
             tile.glyph.setActive(now);
             if (now == want) showToast(want ? "正在开启双摄…（这台手机不支持时会自动退回单摄）" : "已切换到单摄");
             else showToast("现在不能切换（正在录像 / 拍实况）");
+        } else if (it.action == PanelRegistry.A_OPEN_PANO) {
+            dismiss(new Runnable() { @Override public void run() { host.openPano(); } });
+        } else if (it.action == PanelRegistry.A_OPEN_FILTER) {
+            dismiss(new Runnable() { @Override public void run() { host.openFilter(); } });
         } else if (it.action == PanelRegistry.A_OPEN_RATIO) {
             dismiss(new Runnable() { @Override public void run() { host.openRatio(); } });
         } else if (it.action == PanelRegistry.A_CYCLE_FLASH) {

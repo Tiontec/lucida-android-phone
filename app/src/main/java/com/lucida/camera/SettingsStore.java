@@ -67,10 +67,26 @@ final class SettingsStore {
         if (id.equals("level")) return b(p.level);
         if (id.equals("countVibrate")) return b(p.countVibrate);
         if (id.equals("panelOrder")) { try { return p.sp.getString("panelOrder", ""); } catch (Throwable t) { return ""; } }
+        // 旧值 0（只存实况）/ 1（实况 + 静态照片）统一迁移为 pair（照片 + 视频）：两个旧值都不丢信息
+        if (id.equals("sLiveStill")) {
+            try {
+                String o = p.sp.contains(id) ? p.sp.getString(id, null) : null;
+                if ("0".equals(o) || "1".equals(o)) return "pair";
+            } catch (Throwable ignore) { }
+        }
+        // 没存过界面风格：按旧的「液态玻璃界面」开关推导（开 = 液态玻璃，关 = 默认面板），旧用户外观不变
+        if (id.equals("glassStyle")) {
+            // 3.3.0：固态玻璃（solid / 更早的 liquid）和液态玻璃（liquid2）融合成一个「液态玻璃」= liquid
+            try {
+                String raw = normGlass(p.sp.getString("glassStyle", null));
+                if (raw != null && valid(id, raw)) return raw;
+            } catch (Throwable ignore) { }
+            return p.glass ? "liquid" : "plain";   // 没存过：沿用旧的「液态玻璃」开关推导（开 = 液态玻璃）
+        }
         // ── 新增的键 ──
         try {
-            Object o = p.sp.getAll().get(id);
-            if (o != null) { String v = String.valueOf(o); if (valid(id, v)) return v; }
+            String v = p.sp.contains(id) ? p.sp.getString(id, null) : null;
+            if (v != null && valid(id, v)) return v;
         } catch (Throwable ignore) { }
         return defaultValue(id);
     }
@@ -92,7 +108,7 @@ final class SettingsStore {
         else if (id.equals("full")) { p.fullGate = on; p.save(); }
         else if (id.equals("border")) { p.pipBorder = Math.max(0, Math.min(2, toInt(v, 0))); p.save(); }
         else if (id.equals("mirror")) { p.mirror = on; p.save(); }
-        else if (id.equals("audio")) { p.audio = on; p.save(); }
+        else if (id.equals("audio")) { p.audio = true; p.save(); }   // 录像一律录声音
         else if (id.equals("glass")) { p.glass = on; DualUi.glass = on; p.save(); }
         else if (id.equals("live")) { p.live = on; p.save(); }
         else if (id.equals("liveDur")) { p.liveDur = toInt(v, 3); p.save(); }
@@ -109,7 +125,12 @@ final class SettingsStore {
         else if (id.equals("level")) { p.level = on; p.save(); }
         else if (id.equals("countVibrate")) { p.countVibrate = on; p.save(); }
         else if (id.equals("panelOrder")) { p.sp.edit().putString("panelOrder", v).apply(); }
-        else if (id.equals("glassStyle") && valid(id, v)) { p.sp.edit().putString(id, v).apply(); DualUi.glassStyle = v; }
+        else if (id.equals("glassStyle") && valid(id, v)) {
+            // 界面风格：毛玻璃 / 液态玻璃 = 开启玻璃；默认面板 = 关掉玻璃（同步到 glass）
+            p.sp.edit().putString(id, v).apply(); DualUi.glassStyle = v;
+            p.glass = !"plain".equals(v); p.save(); DualUi.glass = p.glass;
+        }
+        else if (id.equals("panelTheme") && valid(id, v)) { p.sp.edit().putString(id, v).apply(); DualUi.panelGlass = "glass".equals(v); }
         else if (valid(id, v)) { p.sp.edit().putString(id, v).apply(); }
     }
 
@@ -119,7 +140,8 @@ final class SettingsStore {
 
     // 单摄的实况（和双摄的 liveDur / liveSeparate / liveTimer 各自独立）—— 由 A 接线
     int sLiveDur() { return intValue("sLiveDur"); }
-    boolean sLiveStill() { return bool("sLiveStill"); }
+    /** 单摄实况保存方式：true = pair（照片 + 视频，默认）。安卓没有 native（只存实况，仅 iOS） */
+    boolean sLiveStill() { return get("sLiveStill").equals("pair"); }
     boolean sLiveTimer() { return bool("sLiveTimer"); }
     int sLiveFps() { return intValue("sLiveFps"); }
 
@@ -143,4 +165,10 @@ final class SettingsStore {
     boolean countVibrate() { return bool("countVibrate"); }
     /** 界面风格：frosted 毛玻璃（默认）/ liquid 液态玻璃（A 做完后接线；设置里这一项的「液态玻璃」现在灰色） */
     String glassStyle() { return get("glassStyle"); }
+
+    /** 旧版本存过的界面风格统一成现在的值：solid / liquid2 / 更早的 liquid → liquid；其余不变；null 还是 null */
+    static String normGlass(String raw) {
+        if (raw == null) return null;
+        return ("solid".equals(raw) || "liquid2".equals(raw)) ? "liquid" : raw;
+    }
 }

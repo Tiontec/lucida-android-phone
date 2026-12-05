@@ -101,12 +101,16 @@ final class DualIcon extends View {
         p.setStyle(Paint.Style.STROKE);
         float u = s * 0.2f;      // 图标半尺寸 ≈ 0.2s
         switch (kind) {
-            case BACK:
-                path.reset(); path.moveTo(cx + u * .45f, cy - u); path.lineTo(cx - u * .55f, cy); path.lineTo(cx + u * .45f, cy + u);
-                c.drawPath(path, p); break;
-            case DOWN:
-                path.reset(); path.moveTo(cx - u, cy - u * .45f); path.lineTo(cx, cy + u * .55f); path.lineTo(cx + u, cy - u * .45f);
-                c.drawPath(path, p); break;
+            case BACK: {         // 和苹果的 chevron.left（semibold）比例接近：略小、略粗
+                float v = u * .84f;
+                p.setStrokeWidth(Math.max(2f, s * 0.06f));
+                path.reset(); path.moveTo(cx + v * .45f, cy - v); path.lineTo(cx - v * .55f, cy); path.lineTo(cx + v * .45f, cy + v);
+                c.drawPath(path, p); break; }
+            case DOWN: {         // chevron.down
+                float v = u * .84f;
+                p.setStrokeWidth(Math.max(2f, s * 0.06f));
+                path.reset(); path.moveTo(cx - v, cy - v * .45f); path.lineTo(cx, cy + v * .55f); path.lineTo(cx + v, cy - v * .45f);
+                c.drawPath(path, p); break; }
             case LIVE:
                 c.drawCircle(cx, cy, u * 1.05f, p);
                 p.setStyle(Paint.Style.FILL); c.drawCircle(cx, cy, u * .38f, p); p.setStyle(Paint.Style.STROKE);

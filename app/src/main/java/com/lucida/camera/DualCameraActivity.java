@@ -100,6 +100,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
     private String failCode, failMsg;
     // 每个摄像头各记各的倍数（0 = 后置，1 = 前置）；转盘控制当前「主画面」的那个
     private final float[] zoomMin = {1f, 1f}, zoomMax = {1f, 1f}, zoomCur = {1f, 1f};
+    private final float[] hwMax = {1f, 1f};        // 硬件能做到的最大变焦（超出的部分用软件裁剪补，见 fillReq）
     private final Rect[] activeArr = new Rect[2];
     private final CaptureRequest.Builder[] reqB = new CaptureRequest.Builder[2];
     private final int[] camFps = {30, 30};
@@ -119,6 +120,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
 
     // 界面
     private FrameLayout root, bottomBar, stageTouch;
+    private DualZoomMini zoomMini;          // 变焦放大取景框（左上角）
     private ZoomBar zoomBar;
     private DualIcon btnBack, btnLive, btnPalette, btnSettings, btnLayout, btnShape, btnMirror, btnTorch, btnSwap, btnMore;
     private TextView specPill, tabPhoto, tabVideo, toast, timer, readout, presetLabel;
@@ -155,6 +157,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
     private GestureDetector gd;
     private boolean gDownPip, specOpen, lastGlass;
     private String lastStyle = "liquid";
+    private boolean lastPanelGlass = true;
     private LinearLayout hintStack;
     private final boolean[] afLock = new boolean[2], aeLock = new boolean[2];
     private final int[] evIdx = new int[2], evLo = new int[2], evHi = new int[2], senOri = {90, 270};
@@ -178,8 +181,8 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         useWholeScreen(this);
         ui = new Handler(Looper.getMainLooper());
         prefs = new DualPrefs(this);
-        gradeBack.load(prefs.sp, "g_"); gradeFront.load(prefs.sp, "gf_");
-        DualUi.glass = prefs.glass; DualUi.glassStyle = prefs.sp.getString("glassStyle", "liquid"); lastStyle = DualUi.glassStyle;
+        gradeBack.load(prefs.sp, "g_"); gradeFront.load(prefs.sp, "gf_"); FilterState.load(prefs.sp);
+        DualUi.glass = prefs.glass; DualUi.glassStyle = SettingsStore.normGlass(prefs.sp.getString("glassStyle", "plain")); lastStyle = DualUi.glassStyle; DualUi.panelGlass = PanelTheme.isGlass(this); lastPanelGlass = DualUi.panelGlass;
         state.style = prefs.style; state.mirrorFront = prefs.mirror; state.pipW = prefs.pipW;
         videoMode = "video".equals(getIntent().getStringExtra("mode"));
         dual = prefs.dualOn;
@@ -277,6 +280,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
     private void buildUi() {
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
+        DualUi.applySkin(this, root);
         sv = new SurfaceView(this);
         GlassRefract.I.attach(sv);
         sv.getHolder().addCallback(this);
@@ -340,9 +344,13 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
 
         zoomBar = new ZoomBar(this);
         zoomBar.setListener(new ZoomBar.Listener() { @Override public void onZoom(float z) {
-            int c = mainCam(); zoomCur[c] = z; if (c == 0) maybeSwitchLens(z); applyZoom(c);
+            int c = mainCam(); zoomCur[c] = z; if (c == 0) maybeSwitchLens(z); applyZoom(c); updateZoomMini();
         } });
         root.addView(zoomBar);
+        zoomMini = new DualZoomMini(this);
+        android.widget.FrameLayout.LayoutParams zlp = new android.widget.FrameLayout.LayoutParams(DualUi.dp(this, 84), DualUi.dp(this, 56), android.view.Gravity.TOP | android.view.Gravity.LEFT);
+        zlp.leftMargin = DualUi.dp(this, 14); zlp.topMargin = DualUi.dp(this, 96);
+        root.addView(zoomMini, zlp);
 
         // 顶部：返回 + 规格胶囊 | 实况 · 调色盘 · 设置
         btnBack = icon(DualIcon.BACK, new View.OnClickListener() { @Override public void onClick(View v) { closeTapped(); } });
@@ -425,6 +433,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         root.addView(spinnerView, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
 
         setContentView(root);
+        startSplashIfOn();
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @SuppressWarnings("deprecation")
             @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
@@ -469,7 +478,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
             prefs.heif = i == 1; prefs.save(); syncSpecPill(); } });
         segRatio = DualUi.seg(this, new String[]{"16:9", "4:3", "1:1"}, prefs.ratio, new DualUi.IntCb() { @Override public void on(int i) {
             if (i == prefs.ratio) return;
-            if (prefs.fullGate) { DualUi.setSeg(segRatio, prefs.ratio); say("「片门全开」开着时画幅固定为 4:3，关掉后才能改"); return; }
+            if (fullNow()) { DualUi.setSeg(segRatio, prefs.ratio); say("「片门全开」开着时画幅固定为 4:3，关掉后才能改"); return; }
             if (recording || clipping) { DualUi.setSeg(segRatio, prefs.ratio); say("录像 / 实况拍摄中不能改画幅"); return; }
             prefs.ratio = i; prefs.save(); relayout(); } });
         String[] names = {"分辨率", "帧率", "照片格式", "画幅"};
@@ -499,7 +508,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         int stageTop = top + dp(54);
         int avail = H - stageTop - barH;
         int sw = W, sh;
-        if (prefs.fullGate || prefs.ratio == 1) { sh = Math.min(W * 4 / 3, avail); sw = sh * 3 / 4; }     // 片门全开固定 3:4
+        if (fullNow() || prefs.ratio == 1) { sh = Math.min(W * 4 / 3, avail); sw = sh * 3 / 4; }     // 片门全开固定 3:4
         else if (prefs.ratio == 2) { sh = Math.min(W, avail); sw = sh; }
         else sh = Math.min(W * 16 / 9, avail);
         stageW = sw; stageH = sh; stageX = (W - sw) / 2; stageY = stageTop;
@@ -612,7 +621,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         if (effTier > DualPlan.startTier(prefs.res)) r = new String[]{"4K", "2.8K", "1080p", "720p"}[Math.max(0, Math.min(3, effTier))] + "↓";
         if (effFps < f) { f = effFps; r = r.endsWith("↓") ? r : r + "↓"; }
         String fmt = prefs.heif && Build.VERSION.SDK_INT >= 34 ? "HEIF" : "JPEG";
-        String gate = prefs.fullGate ? "片门" : "";
+        String gate = fullNow() ? "片门" : "";
         String fl = new String[]{"", "⚡自动", "⚡开"}[prefs.flash], tm = prefs.timerSec > 0 ? "⏱" + prefs.timerSec + "s" : "";
         // 依次试：完整 → 紧凑（去空格）→ 缩小字号 → 去掉闪光 / 倒计时 → 去掉格式；总之不能盖住右边的按钮
         String[] cands = {
@@ -681,17 +690,106 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         palette.selectPreset(ord[np]);
     }
 
-    private void setPalette(boolean on) {
+    // 调色盘滑入 / 滑出（按「调色盘丝滑动画说明」）：只改 translationY 和 alpha，不用过冲 / 弹簧，不改布局；
+    // 展开 420ms 曲线 (0.32,0.72)-(0,1)，收起 320ms 曲线 (0.4,0)-(1,1)；
+    // 中途再点就从「当前位置」反向（动画互斥，旧的 cancel 后停在当前值），不叠加、不闪回、不闪现。
+    private int palGen;
+    private final java.util.ArrayList<android.animation.Animator> palAnims = new java.util.ArrayList<android.animation.Animator>();
+
+    private boolean palAnimOn() {
+        try { return android.provider.Settings.Global.getFloat(getContentResolver(),
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f; } catch (Throwable t) { return true; }
+    }
+    private void palCancel() {
+        java.util.ArrayList<android.animation.Animator> old = new java.util.ArrayList<android.animation.Animator>(palAnims);
+        palAnims.clear();
+        for (android.animation.Animator a : old) a.cancel();      // ObjectAnimator.cancel：停在当前值，不复位
+    }
+    private android.animation.ObjectAnimator palStart(View v, android.util.Property<View, Float> prop, float to, long dur, long delay,
+                                                      android.animation.TimeInterpolator ip) {
+        android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofFloat(v, prop, to);   // 单值：从当前值出发
+        a.setDuration(dur); a.setStartDelay(delay); a.setInterpolator(ip);
+        palAnims.add(a); a.start();
+        return a;
+    }
+    /** 面板（含上方的预设名 / 圆点）整体移到屏幕底部之下需要的位移 */
+    private float palOffscreen() {
+        View[] vs = {palette, presetLabel, dots};
+        float top = Float.MAX_VALUE; int[] loc = new int[2];
+        for (View v : vs) { v.getLocationInWindow(loc); top = Math.min(top, loc[1] - v.getTranslationY()); }
+        return palette.getRootView().getHeight() - top;
+    }
+    private void palRun(final boolean on, final int gen) {
+        if (gen != palGen) return;
+        final View[] slide = {palette, presetLabel, dots};
+        android.view.animation.Interpolator ip = on ? new android.view.animation.PathInterpolator(0.32f, 0.72f, 0f, 1f)
+                                                    : new android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f);
+        float off = palOffscreen();
+        for (int i = 0; i < slide.length; i++) {
+            android.animation.ObjectAnimator a = palStart(slide[i], View.TRANSLATION_Y, on ? 0f : off, on ? 420 : 320, 0, ip);
+            if (i == 0) a.addListener(new android.animation.AnimatorListenerAdapter() {
+                private boolean cancelled;
+                @Override public void onAnimationCancel(android.animation.Animator an) { cancelled = true; }
+                @Override public void onAnimationEnd(android.animation.Animator an) {
+                    if (cancelled || on || gen != palGen || paletteOpen) return;
+                    for (View v : new View[]{palette, presetLabel, dots, readout}) { v.setVisibility(View.GONE); v.setTranslationY(0f); v.setAlpha(1f); }
+                }
+            });
+        }
+        // 透明度：展开时前 200ms 0→1；收起时后 200ms 1→0
+        for (View v : new View[]{palette, presetLabel, dots, readout})
+            palStart(v, View.ALPHA, on ? 1f : 0f, 200, on ? 0 : 120, new android.view.animation.LinearInterpolator());
+    }
+
+    private void setPalette(final boolean on) {
         paletteOpen = on;
-        palette.setVisibility(on ? View.VISIBLE : View.GONE);
-        bottomBar.setVisibility(on ? View.GONE : View.VISIBLE);
-        zoomBar.setVisibility(on ? View.GONE : View.VISIBLE);
-        readout.setVisibility(on ? View.VISIBLE : View.GONE);
-        presetLabel.setVisibility(on ? View.VISIBLE : View.GONE);
-        dots.setVisibility(on ? View.VISIBLE : View.GONE);
         setSpecPanel(false);
         if (on) { clearFocus(); palette.setSingle(!dual, !state.backIsMain); palette.sync(); }
         pushGrade();
+        final int gen = ++palGen;
+        palCancel();
+        final View[] bars = {bottomBar, zoomBar};
+        final View[] shown = {palette, presetLabel, dots, readout};
+        if (!palAnimOn()) {                                          // 系统关了动画：直接切换
+            for (View v : shown) { v.setVisibility(on ? View.VISIBLE : View.GONE); v.setTranslationY(0f); v.setAlpha(1f); }
+            for (View v : bars) { v.setVisibility(on ? View.GONE : View.VISIBLE); v.setAlpha(1f); }
+            return;
+        }
+        if (on) {
+            final boolean fresh = palette.getVisibility() != View.VISIBLE;
+            for (View v : shown) { if (fresh) v.setAlpha(0f); v.setVisibility(View.VISIBLE); }
+            if (fresh) {
+                // 刚从 GONE 变可见：布局完成后、第一帧绘制前，先放到屏幕底部之下再开始动画（不闪现、不跳位）
+                palette.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        palette.getViewTreeObserver().removeOnPreDrawListener(this);
+                        if (gen != palGen) return true;
+                        float off = palOffscreen();
+                        palette.setTranslationY(off); presetLabel.setTranslationY(off); dots.setTranslationY(off);
+                        palRun(true, gen);
+                        return true;
+                    }
+                });
+            } else palRun(true, gen);
+            // 原来的底栏 / 变焦条：淡出后藏起来
+            for (final View v : bars) {
+                android.animation.ObjectAnimator a = palStart(v, View.ALPHA, 0f, 150, 0, new android.view.animation.LinearInterpolator());
+                a.addListener(new android.animation.AnimatorListenerAdapter() {
+                    private boolean cancelled;
+                    @Override public void onAnimationCancel(android.animation.Animator an) { cancelled = true; }
+                    @Override public void onAnimationEnd(android.animation.Animator an) {
+                        if (cancelled || gen != palGen) return;
+                        v.setVisibility(View.GONE); v.setAlpha(1f);
+                    }
+                });
+            }
+        } else {
+            palRun(false, gen);
+            for (View v : bars) {
+                if (v.getVisibility() != View.VISIBLE) { v.setAlpha(0f); v.setVisibility(View.VISIBLE); }
+                palStart(v, View.ALPHA, 1f, 250, 120, new android.view.animation.LinearInterpolator());
+            }
+        }
     }
 
     private void toggleLive() {
@@ -705,10 +803,11 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         final DualSettingsView v = new DualSettingsView(this, prefs, new DualSettingsView.Host() {
             @Override public void onClose() { closeOverlay(); }
             @Override public void onChanged(boolean reconfigure) {
+        refreshZoomRange();
                 state.mirrorFront = prefs.mirror; if (gl != null) gl.borderMode = prefs.pipBorder;
                 gridView.setVisibility(prefs.gridLines ? View.VISIBLE : View.GONE);
                 syncLevel();
-                if (lastGlass != prefs.glass || !lastStyle.equals(DualUi.glassStyle)) applyGlass();
+                if (lastGlass != prefs.glass || !lastStyle.equals(DualUi.glassStyle) || lastPanelGlass != DualUi.panelGlass) applyGlass();
                 if (prefs.fullRate) {
                     pendingThrottle = false;
                     if (throttled && !recording && !clipping) { throttled = false; effFps = prefs.fps; say("满帧画面运行录制已开启，恢复所选帧率"); restart(); }
@@ -732,6 +831,8 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
                     @Override public void setDual(boolean on) { setDualMode(on); }
                     @Override public void openPalette() { closeOverlay(); setPalette(true); }
                     @Override public void openRatio() { closeOverlay(); setSpecPanel(true); }
+                    @Override public void openFilter() { closeOverlay(); openFilterSheet(); }
+                    @Override public void openPano() { closeOverlay(); openPanoPage(); }
                     @Override public int flashMode() { return prefs.flash; }
                     @Override public int timerSec() { return prefs.timerSec; }
                     @Override public int cycleTimer() {
@@ -739,8 +840,37 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
                         prefs.timerSec = seq[(k + 1) % 4]; prefs.save(); syncSpecPill(); return prefs.timerSec; }
                     @Override public int cycleFlash() { prefs.flash = (prefs.flash + 1) % 3; prefs.save(); syncSpecPill(); return prefs.flash; }
                 });
+        v.setZoomSource(new DualFunctionsView.RectSource() { @Override public Rect get() {
+            // 触发按钮「现在」在根容器里的矩形（关闭时重新取，缩回当前位置）
+            Rect r = new Rect(0, 0, btnMore.getWidth(), btnMore.getHeight());
+            root.offsetDescendantRectToMyCoords(btnMore, r);
+            return r;
+        } }, dp(23));
         overlay = v; root.addView(v, new FrameLayout.LayoutParams(-1, -1));
         v.requestApplyInsets();
+    }
+
+    /** 滤镜影调卡片：选中的滤镜写进调色参数（pushGrade），预览 / 拍照 / 录像一起生效；录制中不让改 */
+    private void openFilterSheet() {
+        if (overlay != null) return;
+        if (recording || clipping) { say("录制中无法使用滤镜"); return; }
+        final DualFilterSheet v = new DualFilterSheet(this, new DualFilterSheet.Host() {
+            @Override public void onClose() { closeOverlay(); }
+            @Override public boolean busy() { return recording || clipping; }
+            @Override public void onPick(int i) {
+                FilterState.sel = i; FilterState.save(prefs.sp); pushGrade();
+                say(i == 0 ? "已关闭滤镜" : "滤镜：" + FilterState.ITEMS[i].name);
+            }
+        });
+        overlay = v; root.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        v.requestApplyInsets();
+    }
+
+    /** 360° 全景页面（3.5.0）：导入 / 查看 / 导出。录像中不进，免得打断录制 */
+    private void openPanoPage() {
+        if (recording || clipping) { say("录制中无法打开 360° 全景"); return; }
+        try { startActivity(new android.content.Intent(this, PanoActivity.class)); }
+        catch (Exception e) { say("无法打开 360° 全景：" + (e.getMessage() == null ? "未知错误" : e.getMessage())); }
     }
 
     private void openAlbum() {
@@ -767,6 +897,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == 4418 && res == RESULT_OK && data != null) { DualLibrary.importUris(this, data); DualAlbum.refreshIfOpen(); return; }
         if (req == REQ_DEL && delDone != null) { Runnable r = delDone; delDone = null; r.run(); }
     }
 
@@ -812,7 +943,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
 
     /** 毛玻璃界面开关变了：重画所有控件 */
     private void applyGlass() {
-        lastGlass = prefs.glass; DualUi.glass = prefs.glass; lastStyle = DualUi.glassStyle;
+        lastGlass = prefs.glass; DualUi.glass = prefs.glass; lastStyle = DualUi.glassStyle; lastPanelGlass = DualUi.panelGlass;
         stylePill(); styleToast();
         DualIcon[] ics = {btnBack, btnLive, btnPalette, btnSettings, btnLayout, btnShape, btnMirror, btnTorch, btnSwap, btnMore};
         for (DualIcon i : ics) if (i != null) i.invalidate();
@@ -1087,7 +1218,9 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
                 hi = m == null ? 1f : m; lo = 1f;
             }
             zoomMin[cam] = Math.max(0.1f, lo);
-            zoomMax[cam] = Math.max(zoomMin[cam], Math.min(hi, (float) Math.max(30, new SettingsStore(prefs).zoomRange())));
+            hwMax[cam] = hi;
+            float setMax = (float) Math.max(30, new SettingsStore(prefs).zoomRange());
+            zoomMax[cam] = Math.max(zoomMin[cam], cam == 0 ? setMax : Math.min(setMax, 10f));
             if (initZoom) zoomCur[cam] = Math.max(zoomMin[cam], Math.min(zoomMax[cam], 1f));
             Integer so = c.get(CameraCharacteristics.SENSOR_ORIENTATION);
             senOri[cam] = so == null ? (cam == 0 ? 90 : 270) : so;
@@ -1147,7 +1280,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
                 rep.append(id).append(": 等效").append(Math.round(eq)).append("mm ").append(px / 1000000f).append("MP").append(ok && !mono ? "" : "（不可用）").append("；");
                 if (id.equals(mainBackId) || !ok || mono || eq <= 0 || px < 2500000L) continue;
                 float r = eq / mainEq;
-                if (r >= .3f && r <= .85f && px > bestUw) { bestUw = px; uwId = id; uwRatio = Math.round(r * 10f) / 10f; }
+                if (r >= .2f && r <= .85f && px > bestUw) { bestUw = px; uwId = id; uwRatio = Math.round(r * 10f) / 10f; }
                 else if (r >= 1.5f && px > bestTele) { bestTele = px; teleId = id; teleRatio = Math.round(r * 2f) / 2f; }
             }
         } catch (Throwable t) { rep.append("枚举出错：").append(t); }
@@ -1177,10 +1310,14 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
     /** 转盘倍数变了：该换镜头就换（单摄后置才换；双摄 / 录像中不换） */
     private void maybeSwitchLens(float z) {
         if (!lensExtOn()) return;
-        int want = (uwId != null && z < 0.995f) ? -1 : (teleId != null && z >= teleRatio * 0.995f) ? 1 : 0;
+        // 合成摄像头（系统自己无缝切换超广角 / 长焦）：这里不主动换，免得和系统冲突
+        if (zoomMin[0] < 0.98f) return;
+        // 阈值放宽：超广角 z < 0.95（以前 0.995）；长焦 z >= 倍率 × 0.9（以前 × 0.995），减少变焦时来回抖动
+        int want = (uwId != null && z < 0.95f) ? -1 : (teleId != null && z >= teleRatio * 0.9f) ? 1 : 0;
         if (want == curLens) return;
         if (recording || clipping) return;
         if (System.currentTimeMillis() < lensBusyUntil) return;
+        AppLog.info("镜头", "缩放 " + (Math.round(z * 100) / 100f) + "×，换到" + (want < 0 ? "超广角" : want > 0 ? "长焦" : "主镜头"));
         switchLens(want);
     }
 
@@ -1255,6 +1392,94 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         say(on ? "正在开启双摄…（这台手机不支持时会自动退回单摄）" : "已切换到单摄");
     }
 
+    /** 当前模式的片门全开：双摄读「双摄设置」的，单摄读「取景与拍摄」里单摄的 */
+    private boolean fullNow() { return prefs.dualOn ? prefs.fullGate : new SettingsStore(prefs).bool("sFull"); }
+
+    /** 变焦倍率扩充改了：重新算两颗镜头的变焦上限，并刷新变焦条 */
+    private void refreshZoomRange() {
+        float setMax = (float) Math.max(30, new SettingsStore(prefs).zoomRange());
+        for (int c = 0; c < 2; c++) zoomMax[c] = Math.max(zoomMin[c], c == 0 ? setMax : Math.min(setMax, 10f));
+        syncDial();
+    }
+
+    // ───── 启动画面（3.0.0）：图标 + 澄影文字，停一会儿，波浪过渡到拍摄界面（设置里默认关闭）─────
+    private void startSplashIfOn() {
+        if (!new SettingsStore(prefs).bool("splash")) return;                          // 关闭：快速打开
+        if (!WaveTransitionView.supported(this)) return;                               // 不支持波浪的手机直接进
+        final FrameLayout sp = new FrameLayout(this);
+        sp.setBackgroundColor(0xFF0B0E1C);                                             // LaunchBG = #0B0E1C
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.launch_icon);                                 // 图标 + 澄影文字
+        logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        sp.addView(logo, new FrameLayout.LayoutParams(DualUi.dp(this, 300), DualUi.dp(this, 360), android.view.Gravity.CENTER));
+        root.addView(sp, new FrameLayout.LayoutParams(-1, -1));
+        final long t0 = System.currentTimeMillis();
+        root.postDelayed(new Runnable() { @Override public void run() { waitForCameraThenWave(sp, t0); } }, 1000);   // 至少停 1 秒
+    }
+
+    /** 相机界面就绪（配置完成、转圈消失）后才截图：否则截到的是没有按钮的空界面 */
+    private volatile boolean cameraUiReady = false;
+
+    private void waitForCameraThenWave(final FrameLayout sp, final long t0) {
+        if (cameraUiReady || System.currentTimeMillis() - t0 > 5000) { playSplashWave(sp); return; }
+        root.postDelayed(new Runnable() { @Override public void run() { waitForCameraThenWave(sp, t0); } }, 100);
+    }
+
+    private final RevealAnimator revealLaunch = new RevealAnimator();
+
+    /** 设置选「页面自己带折射」（Android 13+）：启动画面本身被折射着退开，露出下面实时的拍摄界面。
+     *  相机预览是 SurfaceView，RenderEffect 碰不到它，所以只折射启动画面。返回 false 就走 GL 版波浪 */
+    private boolean startSplashRenderIfOn(final FrameLayout sp) {
+        if (true) return false;   // 页面自己带折射：已按用户要求关闭
+        if (android.os.Build.VERSION.SDK_INT < 33) return false;
+        String v = getSharedPreferences("lucida_dual", MODE_PRIVATE).getString("waveBlur", "soft");
+        if (!"render".equals(v)) return false;
+        android.graphics.RuntimeShader sh = RevealAnimator.newShader(true);
+        if (sh == null || !sp.isHardwareAccelerated()) return false;
+        final float dens = getResources().getDisplayMetrics().density;
+        final int w = root.getWidth(), h = root.getHeight();
+        if (w <= 0 || h <= 0) return false;
+        revealLaunch.run(sp, sh, w / 2f, h - 63f * dens, 0f, (float) Math.hypot(w, h),
+                (long) (WaveMath.forwardDuration() * 1000), new Runnable() { @Override public void run() {
+            root.removeView(sp); } });
+        return true;
+    }
+
+    private void playSplashWave(final FrameLayout sp) {
+        if ("none".equals(WaveTransitionView.mode(this))) {   // 无：只有图标和文字，没有任何动效，直接开始拍摄
+            root.removeView(sp);
+            return;
+        }
+        if (startSplashRenderIfOn(sp)) return;          // 折射版：启动画面自己折射着退开
+        final int w = root.getWidth(), h = root.getHeight();
+        if (w <= 0 || h <= 0) { sp.setVisibility(View.GONE); return; }
+        // 1) 只截启动画面这一侧（静态内容，View.draw 就能画）。
+        // 2) 拍摄界面不再截图：波浪层是一个透明 GL 覆盖层，扫过的区域直接露出
+        //    下面真实的拍摄界面（相机预览是活的），动画没结束就能点快门 / 变焦 / 设置。
+        //    原来给 SurfaceView 补截图的 PixelCopy 整段不需要了（API 26 门槛随之取消）。
+        final Bitmap launchBm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        sp.draw(new Canvas(launchBm));
+        startSplashWave(sp, launchBm, w);
+    }
+
+    private void startSplashWave(final FrameLayout sp, Bitmap launchBm, int w) {
+        final float dens = getResources().getDisplayMetrics().density;
+        final WaveTransitionView[] box = new WaveTransitionView[1];
+        box[0] = new WaveTransitionView(DualCameraActivity.this, launchBm, null, w / dens, true, new Runnable() {
+            @Override public void run() { root.removeView(box[0]); root.removeView(sp); } },
+            new Runnable() {
+                // GL 层第一帧已把启动画面画出来，这时才撤掉真正的启动画面视图：
+                // 它一撤，下面可交互的真实界面就从波浪扫过的区域露出来了
+                @Override public void run() { sp.setVisibility(View.GONE); } });
+        root.addView(box[0], new FrameLayout.LayoutParams(-1, -1));                 // 波浪：启动画面 →（透出）真实拍摄界面
+    }
+
+    /** 变焦放大取景框：按当前变焦和设置里的档位刷新 */
+    private void updateZoomMini() {
+        if (zoomMini == null) return;
+        zoomMini.update(zoomCur[mainCam()], new SettingsStore(prefs).intValue("zoomFrame"));
+    }
+
     private void syncDial() {
         if (zoomBar == null) return;
         int c = mainCam();
@@ -1279,7 +1504,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
                 sizes[i][0] = all[i].getWidth(); sizes[i][1] = all[i].getHeight();
                 dur[i] = m.getOutputMinFrameDuration(SurfaceTexture.class, all[i]);
             }
-            DualPlan.SizePick pk = DualPlan.pickSize(sizes, dur, prefs.fullGate, DualPlan.cap(effTier), effFps);
+            DualPlan.SizePick pk = DualPlan.pickSize(sizes, dur, fullNow(), DualPlan.cap(effTier), effFps);
             int fps = pk.fpsOk ? effFps : Math.max(15, (int) Math.floor(pk.maxFps));
             Range<Integer>[] rs = c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
             int lo = Math.min(fps, 30), hi = fps;
@@ -1296,12 +1521,12 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
 
     /** 成品尺寸：和取景框同比例（片门全开 3:4），长边按分辨率档，不超过流的长边 */
     private void applyOutputSize() {
-        float asp = prefs.fullGate ? 0.75f : Math.min(1f, Math.max(0.4f, stageW / (float) Math.max(1, stageH)));
-        int tierLong = prefs.res >= 2160 ? (prefs.fullGate ? 2880 : 3840) : prefs.res >= 1080 ? 1920 : 1280;
+        float asp = fullNow() ? 0.75f : Math.min(1f, Math.max(0.4f, stageW / (float) Math.max(1, stageH)));
+        int tierLong = prefs.res >= 2160 ? (fullNow() ? 2880 : 3840) : prefs.res >= 1080 ? 1920 : 1280;
         int rc = dual ? 0 : mainCam();
         int streamLong = Math.max(streamW[rc], streamH[rc]);
         int lg = Math.min(tierLong, Math.max(480, streamLong));
-        if (asp > 0.5625f && !prefs.fullGate) lg = Math.min(lg, Math.max(480, Math.round(Math.min(streamW[rc], streamH[rc]) / asp)));
+        if (asp > 0.5625f && !fullNow()) lg = Math.min(lg, Math.max(480, Math.round(Math.min(streamW[rc], streamH[rc]) / asp)));
         recH = lg & ~1; recW = Math.round(lg * asp) & ~1;
     }
 
@@ -1430,18 +1655,33 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
                 @Override public void onConfigured(CameraCaptureSession cs) {
                     if (myGen != gen) { try { cs.close(); } catch (Throwable ignore) {} return; }
                     ses[cam] = cs;
+                    boolean minimal = false;      // 完整请求建不出来时置 true
                     try {
                         CaptureRequest.Builder rb = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                         rb.addTarget(s);
                         reqB[cam] = rb;
                         fillReq(cam, rb);
                         cs.setRepeatingRequest(rb.build(), capCallback(cam), camH);
-                    } catch (Exception e) { fail("error", "开启预览失败：" + e.getMessage() + "。" + diag()); return; }
+                    } catch (Exception e) {
+                        // 完整请求建不出来（某些定制 ROM 不认某个字段）：先用「只留目标 + 连续对焦」的最简请求把画面拉起来
+                        try {
+                            CaptureRequest.Builder mb = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                            mb.addTarget(s);
+                            safeSet(mb, CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+                            reqB[cam] = mb;
+                            cs.setRepeatingRequest(mb.build(), capCallback(cam), camH);
+                            AppLog.warn("相机", "完整预览请求失败，已改用最简请求：" + e);
+                            minimal = true;
+                        } catch (Exception e2) { fail("error", "开启预览失败：" + e2.getMessage() + "。" + diag()); return; }
+                    }
+                    final boolean usedMinimal = minimal;
                     synchronized (DualCameraActivity.this) { openedCount++; }
                     if (openedCount >= needCount()) ui.post(new Runnable() { @Override public void run() {
+                        cameraUiReady = true;
                         spinnerView.setVisibility(View.GONE);
                         String want = (prefs.res == 2160 ? "4K" : prefs.res + "p") + "@" + prefs.fps;
-                        say((camFps[0] < prefs.fps || effFps < prefs.fps || effTier > DualPlan.startTier(prefs.res) ? "实际规格低于所选（" + want + "）：" : "实际规格：") + infoText);
+                        say((camFps[0] < prefs.fps || effFps < prefs.fps || effTier > DualPlan.startTier(prefs.res) ? "实际规格低于所选（" + want + "）：" : "实际规格：") + infoText
+                                + (usedMinimal ? "（这台手机不接受完整相机参数，已用基础参数打开：点按对焦 / 曝光补偿 / 手电筒可能受限）" : ""));
                     } });
                 }
                 @Override public void onConfigureFailed(CameraCaptureSession cs) {
@@ -1463,31 +1703,46 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         }
     }
 
-    /** 把这颗摄像头当前的所有状态（连续对焦 / 帧率 / 倍数 / 测光区域 / AE 锁 / 曝光补偿）写进预览请求（相机线程调用） */
+    /**
+     * 把这颗摄像头当前的所有状态写进预览请求（相机线程调用）。
+     * 规则（见 vivo_crash_analysis / guangjiao_adaptation_analysis）：
+     *  - 能写显式值的一律写显式值，不写 null（定制 ROM 对 set(key, null) 没有保护，会直接 NPE）；
+     *  - 每一项单独 safeSet，单点失败不拖垮整帧预览；
+     *  - 测光区域 / 曝光补偿 / AE 锁「用到才写」：不写 = 系统默认。这些请求每次都在新建的构建器上写（见 pushReq），不需要用 null 清掉。
+     */
     private void fillReq(int cam, CaptureRequest.Builder rb) {
-        rb.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-        if (cam == 0) rb.set(CaptureRequest.FLASH_MODE, (torchByReq && torchOn) ? Integer.valueOf(CaptureRequest.FLASH_MODE_TORCH) : null);
-        if (reqStage < 2) rb.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<Integer>(fpsRange[cam][0], fpsRange[cam][1]));
+        safeSet(rb, CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+        // 闪光模式永远显式写：开 = TORCH，关 = OFF（不再写 null）
+        if (cam == 0) safeSet(rb, CaptureRequest.FLASH_MODE, (torchByReq && torchOn) ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
+        if (reqStage < 2) safeSet(rb, CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<Integer>(fpsRange[cam][0], fpsRange[cam][1]));
         float z = reqZoom(cam);
-        if (Build.VERSION.SDK_INT >= 30) rb.set(CaptureRequest.CONTROL_ZOOM_RATIO, z);
-        else {
+        // 注意：Camera2 规定设置了 CONTROL_ZOOM_RATIO 后 SCALER_CROP_REGION 会被忽略，所以两者不能混用：
+        //  - 没超过硬件上限：用 CONTROL_ZOOM_RATIO（画质最好）；
+        //  - 超过硬件上限（设置里的变焦扩充）：不写 CONTROL_ZOOM_RATIO，整段倍数都用 SCALER_CROP_REGION 完成。
+        boolean overHw = Build.VERSION.SDK_INT >= 30 && z > hwMax[cam] + 0.0001f;
+        if (Build.VERSION.SDK_INT >= 30 && !overHw) safeSet(rb, CaptureRequest.CONTROL_ZOOM_RATIO, Math.max(zoomMin[cam], z));
+        if (overHw || Build.VERSION.SDK_INT < 30) {
             Rect a = activeArr[cam];
             if (a != null) {
                 float zz = Math.max(1f, z);
                 int w = Math.round(a.width() / zz), h = Math.round(a.height() / zz);
                 int l = a.left + (a.width() - w) / 2, t = a.top + (a.height() - h) / 2;
-                rb.set(CaptureRequest.SCALER_CROP_REGION, new Rect(l, t, l + w, t + h));
+                safeSet(rb, CaptureRequest.SCALER_CROP_REGION, new Rect(l, t, l + w, t + h));
             }
         }
-        // 下面这些「点按对焦 / 曝光补偿 / 锁定」只在真的用到时才写进请求；平时一律不写（写 null = 清掉）。
-        // 以前平时也写「权重 0 的测光区域 / 曝光补偿 0 / AE 锁 关」，个别机型（联发科 + ColorOS）会因此一帧都不出。
-        try {
+        // 测光区域 / 曝光补偿 / AE 锁：只在真的用到时才写（平时不写，走系统默认）。最简请求（reqStage >= 1）一律不写
+        if (reqStage < 1) {
             MeteringRectangle[] mr = focusRegion[cam];
-            rb.set(CaptureRequest.CONTROL_AF_REGIONS, mr != null && maxAf[cam] > 0 ? mr : null);
-            rb.set(CaptureRequest.CONTROL_AE_REGIONS, mr != null && maxAe[cam] > 0 ? mr : null);
-            rb.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, evIdx[cam] != 0 ? Integer.valueOf(evIdx[cam]) : null);
-            rb.set(CaptureRequest.CONTROL_AE_LOCK, aeLock[cam] && !evDragging[cam] ? Boolean.TRUE : null);
-        } catch (Throwable ignore) {}
+            if (mr != null && maxAf[cam] > 0) safeSet(rb, CaptureRequest.CONTROL_AF_REGIONS, mr);
+            if (mr != null && maxAe[cam] > 0) safeSet(rb, CaptureRequest.CONTROL_AE_REGIONS, mr);
+            if (evIdx[cam] != 0) safeSet(rb, CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, Integer.valueOf(evIdx[cam]));
+            if (aeLock[cam] && !evDragging[cam]) safeSet(rb, CaptureRequest.CONTROL_AE_LOCK, Boolean.TRUE);
+        }
+    }
+
+    /** 单项写入：任何一项失败都只跳过这一项，不影响整帧预览 */
+    private static <T> void safeSet(CaptureRequest.Builder rb, CaptureRequest.Key<T> key, T value) {
+        try { rb.set(key, value); } catch (Throwable ignore) { }
     }
 
     private CameraCaptureSession.CaptureCallback capCallback(final int cam) {
@@ -1553,10 +1808,14 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         if (camH == null) return;
         camH.post(new Runnable() { @Override public void run() {
             try {
-                CaptureRequest.Builder rb = reqB[cam];
                 CameraCaptureSession cs = ses[cam];
-                if (rb == null || cs == null) return;
+                CameraDevice d = dev[cam];
+                if (cs == null || d == null || gl == null) return;
+                // 每次都新建一个请求构建器再写：之前写过的字段不会残留，要「清掉」的字段直接不写，不需要 set(key, null)
+                CaptureRequest.Builder rb = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                rb.addTarget(gl.surface(cam));
                 fillReq(cam, rb);
+                reqB[cam] = rb;
                 cs.setRepeatingRequest(rb.build(), capCallback(cam), camH);
             } catch (Throwable ignore) {}
         } });

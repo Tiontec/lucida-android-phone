@@ -7,7 +7,7 @@ public class DualState {
     public boolean backIsMain = true;
     public boolean mirrorFront = true;
     public int rotFix = 0;          // 手动方向修正（×90°），应对个别机型的传感器方向报错
-    public float pipX = 1f, pipY = 0f, pipW = 0.32f;
+    public float pipX = 0f, pipY = 0f, pipW = 0.32f;   // pipX = 0 → 默认小窗在左边
 
     /** 返回 {x, y, w, h}（0…1，左上为原点）：index 0 = 主画面，1 = 副画面。 */
     public float[] rect(int which, float W, float H) {

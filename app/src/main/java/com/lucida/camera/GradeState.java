@@ -60,7 +60,8 @@ final class GradeState {
             for (int i = 0; i < 3; i++) shd[i] = SharedData.TEX_SHD[ti][i] * tv;
         }
         k[7] += this.gr * SharedData.GRAIN_K;
-        boolean fa = on || this.gr >= SharedData.GRAIN_ON;
+        boolean fOn = FilterState.addTo(k, tint, shd);          // 「滤镜影调」选中的滤镜并进同一组滤镜层参数（预览 / 拍照 / 录像共用）
+        boolean fa = on || this.gr >= SharedData.GRAIN_ON || fOn;
         if (!fa) k[7] = 0;                     // 和网页一致：没启用滤镜层时整组参数为 0
         float con = k[0], sat = k[1], hi = k[2], sh = k[3], tmp = k[4], cl = k[5], sp = k[6], g = k[7], hal = k[8];
         o[9] = fa ? 1 : 0;
