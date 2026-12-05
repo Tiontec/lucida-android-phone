@@ -31,8 +31,10 @@ final class DualFunctionsView extends FrameLayout {
         boolean isDual();
         String lastFail();
         void setDual(boolean on);
-        /** 关掉面板后打开调色盘（Activity 实现：closeOverlay(); setPalette(true);） */
+        /** 关掉面板后打开调色盘（Activity 实现：closeOverlay(); setPalette(true);）——不开缩放动画时用 */
         void openPalette();
+        /** 只开始调色盘的滑入（Activity 实现：setPalette(true);，不关面板）——缩回进行到约六成时调用，让两段动画首尾相接 */
+        void startPalette();
         /** 关掉面板后打开规格面板（里面有「画幅」一行） */
         void openRatio();
         /** 拍照闪光灯当前模式：0 关 / 1 自动 / 2 开 */
@@ -333,6 +335,23 @@ final class DualFunctionsView extends FrameLayout {
         } });
     }
 
+    /** 和 dismiss 一样缩回，但 early 在缩回进行到约六成时就执行（调色盘此时开始升起），动画结束后只关面板，不再重复执行。 */
+    private void dismissOverlap(final Runnable early) {
+        if (closing) return;
+        if (!zoomOn()) {            // 没有缩放动画（系统关了动画）：和以前一样，缩完再开
+            dismiss(new Runnable() { @Override public void run() { host.openPalette(); } });
+            return;
+        }
+        closing = true;
+        if (anim != null) anim.cancel();
+        dim.animate().alpha(0f).setDuration(ZoomSheetAnim.OUT_MS).start();
+        postDelayed(new Runnable() { @Override public void run() {
+            if (isAttachedToWindow()) early.run();
+        } }, (long) (ZoomSheetAnim.OUT_MS * 0.6f));
+        ZoomSheetAnim.out(sheet, zoomSrc.get(), null, sheetBg, zoomSrcRadius, DualUi.dp(getContext(), 34),
+                new View[]{content}, new Runnable() { @Override public void run() { onClose.run(); } });
+    }
+
     private void settle(float vyPxPerSec) {
         float fast = DualUi.dp(getContext(), 800);
         float target;
@@ -354,7 +373,7 @@ final class DualFunctionsView extends FrameLayout {
         if (closing) return;
         if (it.state == PanelRegistry.ST_SOON) { showToast(SettingsRegistry.PANEL_SOON_TOAST); return; }
         if (it.action == PanelRegistry.A_OPEN_PALETTE) {
-            dismiss(new Runnable() { @Override public void run() { host.openPalette(); } });
+            dismissOverlap(new Runnable() { @Override public void run() { host.startPalette(); } });
         } else if (it.action == PanelRegistry.A_TOGGLE_DUAL) {
             boolean want = !host.isDual();
             host.setDual(want);

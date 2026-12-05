@@ -830,6 +830,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
                     @Override public String lastFail() { return lastDualFail; }
                     @Override public void setDual(boolean on) { setDualMode(on); }
                     @Override public void openPalette() { closeOverlay(); setPalette(true); }
+                    @Override public void startPalette() { setPalette(true); }
                     @Override public void openRatio() { closeOverlay(); setSpecPanel(true); }
                     @Override public void openFilter() { closeOverlay(); openFilterSheet(); }
                     @Override public void openPano() { closeOverlay(); openPanoPage(); }

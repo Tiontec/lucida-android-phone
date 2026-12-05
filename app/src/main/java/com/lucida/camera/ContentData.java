@@ -18,6 +18,15 @@ final class ContentData {
         List<UpdateEntry> all = new ArrayList<UpdateEntry>();
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("多功能面板缩回不再闪烁", "修好了缩回到按钮的最后一刻，面板整张闪回、出现一个大胶囊再消失的问题（录屏里约 0.13 秒）；现在缩到按钮上就融进去，干净利落。"));
+            it.add(new UpdateItem("展开不再回弹", "去掉了展开时「冲过头再弹回」，先快后缓、丝滑到位；和调色盘的滑入滑出用同一套手感。"));
+            it.add(new UpdateItem("中途点击不再乱跳", "展开没完就关，从当前位置往回缩，不会先跳回起点再动。"));
+            it.add(new UpdateItem("点「调色盘」首尾相接", "面板缩回进行到一半多时，调色盘就开始从下方升起，中间不再空一下。"));
+            it.add(new UpdateItem("安卓编译修正", "全景页的 setImmersive 和系统方法撞名导致无法编译，已改名。"));
+            all.add(new UpdateEntry("3.6.1", "2026-12-05", "new", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("360° 全景（第一小版）", "多功能面板里的「360° 全景」不再是灰色了。点进去是全景列表，可以导入 .sphere 文件和普通的 2:1 全景图，拖动画面环视、双指缩放查看，也能导出 .sphere 或 JPG、重命名、删除。"));
             it.add(new UpdateItem("和网页版澄影的 .sphere 文件互通", "网页版导出的 .sphere 可以直接导入，这里导出的也能在网页版里打开。"));
             it.add(new UpdateItem("数据只在本机，不联网", "导入、查看都在手机里完成，列表保存在应用自己的目录里；想长期保存请用「导出」备份成 .sphere 文件。"));
@@ -25,7 +34,7 @@ final class ContentData {
             it.add(new UpdateItem("设置界面向苹果版对齐（并入）", "卡片圆角 18、矢量箭头 / 对勾、长圆形开关、会滑动的分段选择、苹果式翻页视差、左边缘右滑返回、提示条样式。"));
             it.add(new UpdateItem("固态玻璃和液态玻璃融合，统一叫「液态玻璃」（并入）", "界面风格只剩毛玻璃 / 液态玻璃 / 默认面板，旧设置自动迁移。"));
             it.add(new UpdateItem("全部保留", "多功能面板缩放展开、调色盘滑入滑出、滤镜影调、波浪动效（快速冷启动 / 截图折射 / 无）、关于澄影动画。"));
-            all.add(new UpdateEntry("3.6.0", "2026-12-05", "new", it));
+            all.add(new UpdateEntry("3.6.0", "2026-12-05", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();

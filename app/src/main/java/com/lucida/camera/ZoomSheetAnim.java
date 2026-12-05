@@ -6,8 +6,7 @@ import android.animation.ValueAnimator;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
-import android.view.animation.AccelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
+import android.view.animation.PathInterpolator;
 
 /**
  * iOS 式缩放展开动画(零依赖、纯 View 体系、minSdk 21+)。
@@ -52,11 +51,14 @@ public final class ZoomSheetAnim {
     // ── 手感参数(对照 iOS zoom transition,可微调) ──
     public static long IN_MS = 460;       // 展开时长
     public static long OUT_MS = 340;      // 收起时长
-    public static float BOUNCE = 0.9f;    // 展开回弹强度:OvershootInterpolator 张力,0 = 不回弹
+    // 曲线：展开 (0.32,0.72)-(0,1)：先快后缓、不过冲、不回弹；收起 (0.4,0)-(1,1)：先缓后快（和调色盘滑入滑出同一套）
+    public static final float[] EASE_IN_OUT = {0.32f, 0.72f, 0f, 1f};
+    public static final float[] EASE_OUT_PATH = {0.4f, 0f, 1f, 1f};
     public static float DIM_MAX = 0.32f;  // 遮罩最终透明度
     public static float FADE_AT = 0.3f;   // 内容淡入起点(t=0.3 才开始,别让内容在缩放中乱晃)
 
     private static ValueAnimator running; // 防重入:同一时间只跑一段动画
+    private static float lastT = 1f;      // 当前动画进度（0=按钮，1=最终位置）：被打断时从这里反向，不跳回起点
 
     private ZoomSheetAnim() {}
 
@@ -87,23 +89,27 @@ public final class ZoomSheetAnim {
     private static void run(final View card, final Rect source, final View dim,
                             final GradientDrawable cardBg, final int cornerStart, final int cornerEnd,
                             final View[] fades, final Runnable onEnd, final boolean expand) {
+        // 起点：没有动画在跑 → 展开从按钮(0)、收起从最终位置(1)；有动画在跑被打断 → 从「当前进度」反向，绝不跳回起点
+        final boolean interrupted = running != null;
+        final float from = interrupted ? lastT : (expand ? 0f : 1f);
         if (running != null) running.cancel();
-
-        // 起点:展开从按钮开始(t=0),收起从当前状态开始(t=1)
-        if (expand) applyFrame(card, source, dim, cardBg, cornerStart, cornerEnd, fades, 0f);
+        if (!interrupted && expand) applyFrame(card, source, dim, cardBg, cornerStart, cornerEnd, fades, 0f);
 
         final ValueAnimator[] a_ref = new ValueAnimator[1];
-        ValueAnimator a = expand
-                ? ValueAnimator.ofFloat(0f, 1f)
-                : ValueAnimator.ofFloat(1f, 0f);
-        a.setDuration(expand ? IN_MS : OUT_MS);
-        a.setInterpolator(expand
-                ? new OvershootInterpolator(BOUNCE)                 // 展开:越过终点再弹回 = 果冻感
-                : new AccelerateInterpolator(1.1f));                // 收起:先缓后快 = iOS dismiss 手感
+        final float to = expand ? 1f : 0f;
+        ValueAnimator a = ValueAnimator.ofFloat(from, to);
+        // 时长按剩余距离折算（只剩一点点就别再跑满整段），但不少于 120ms，避免一闪而过
+        float remain = Math.abs(to - from);
+        a.setDuration(Math.max(120L, (long) ((expand ? IN_MS : OUT_MS) * remain)));
+        float[] c = expand ? EASE_IN_OUT : EASE_OUT_PATH;
+        a.setInterpolator(new PathInterpolator(c[0], c[1], c[2], c[3]));   // 没有过冲插值器：不会冲过头再弹回
         a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override public void onAnimationUpdate(ValueAnimator va) {
-                applyFrame(card, source, dim, cardBg, cornerStart, cornerEnd, fades,
-                        (Float) va.getAnimatedValue());
+                float t = (Float) va.getAnimatedValue();
+                lastT = t;
+                applyFrame(card, source, dim, cardBg, cornerStart, cornerEnd, fades, t);
+                // 收起的最后四分之一把卡片本身淡掉：缩到按钮上时「融进」按钮，不是啪地消失；展开时保持不透明
+                card.setAlpha(expand ? 1f : Math.max(0f, Math.min(1f, t / 0.25f)));
             }
         });
         a.addListener(new AnimatorListenerAdapter() {
@@ -112,7 +118,9 @@ public final class ZoomSheetAnim {
             @Override public void onAnimationEnd(Animator an) {
                 if (cancelled) return;          // 被新的动画顶替了：别复位、也别触发 onEnd
                 if (running == a_ref[0]) running = null;
+                lastT = expand ? 1f : 0f;
                 if (expand) {   // 展开结束:把变换彻底清零,交还布局系统
+                    card.setAlpha(1f);
                     card.setScaleX(1f); card.setScaleY(1f);
                     card.setTranslationX(0f); card.setTranslationY(0f);
                     if (cardBg != null) cardBg.setCornerRadius(cornerEnd);
