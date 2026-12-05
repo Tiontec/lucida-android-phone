@@ -65,7 +65,7 @@ public final class ZoomSheetAnim {
                           final GradientDrawable cardBg, final int cornerStart, final int cornerEnd,
                           final View[] fadeViews, final Runnable onEnd) {
         card.post(new Runnable() { @Override public void run() {
-            run(card, source, dim, cardBg, cornerStart, cornerEnd, fadeViews, onEnd, true);
+            ZoomSheetAnim.run(card, source, dim, cardBg, cornerStart, cornerEnd, fadeViews, onEnd, true);
         } });
     }
 
@@ -80,7 +80,7 @@ public final class ZoomSheetAnim {
                            final GradientDrawable cardBg, final int cornerStart, final int cornerEnd,
                            final View[] fadeViews, final Runnable onEnd) {
         card.post(new Runnable() { @Override public void run() {
-            run(card, source, dim, cardBg, cornerStart, cornerEnd, fadeViews, onEnd, false);
+            ZoomSheetAnim.run(card, source, dim, cardBg, cornerStart, cornerEnd, fadeViews, onEnd, false);
         } });
     }
 
