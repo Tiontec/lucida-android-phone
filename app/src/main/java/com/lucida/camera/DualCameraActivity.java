@@ -1400,6 +1400,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
     private void refreshZoomRange() {
         float setMax = (float) Math.max(30, new SettingsStore(prefs).zoomRange());
         for (int c = 0; c < 2; c++) zoomMax[c] = Math.max(zoomMin[c], c == 0 ? setMax : Math.min(setMax, 10f));
+        classifyLenses();          // 超广角 / 长焦的扩展范围也要按新的倍率上限重算（之前只改了 zoomMax，转盘一直用启动时的 30×）
         syncDial();
     }
 
@@ -1426,32 +1427,91 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         root.postDelayed(new Runnable() { @Override public void run() { waitForCameraThenWave(sp, t0); } }, 100);
     }
 
-    private final RevealAnimator revealLaunch = new RevealAnimator();
+    /**
+     * 开屏分流（3.3.1-fix6 合并时被误删，调用还在导致无法编译，3.7.1 补回）：
+     * 「截图折射」且系统 / 画面条件都满足 → 走截图折射链（captureCameraForSplash → startSplashRefractWave）；
+     * 其余情况（快速冷启动 / 无 / 条件不满足）→ 实时版 playSplashWaveLive（「无」也在里面处理：只有图标直接开拍）。
+     */
+    private void playSplashWave(final FrameLayout sp) {
+        if (startSplashRefractIfOn(sp)) return;
+        playSplashWaveLive(sp);
+    }
 
-    /** 设置选「页面自己带折射」（Android 13+）：启动画面本身被折射着退开，露出下面实时的拍摄界面。
-     *  相机预览是 SurfaceView，RenderEffect 碰不到它，所以只折射启动画面。返回 false 就走 GL 版波浪 */
-    private boolean startSplashRenderIfOn(final FrameLayout sp) {
-        if (true) return false;   // 页面自己带折射：已按用户要求关闭
-        if (android.os.Build.VERSION.SDK_INT < 33) return false;
-        String v = getSharedPreferences("lucida_dual", MODE_PRIVATE).getString("waveBlur", "soft");
-        if (!"render".equals(v)) return false;
-        android.graphics.RuntimeShader sh = RevealAnimator.newShader(true);
-        if (sh == null || !sp.isHardwareAccelerated()) return false;
-        final float dens = getResources().getDisplayMetrics().density;
+    /** 能走「截图折射」就开始并返回 true；不能（模式不对 / 系统太低 / 预览画面还没建好）返回 false，由调用方回落到实时版 */
+    private boolean startSplashRefractIfOn(final FrameLayout sp) {
+        if (android.os.Build.VERSION.SDK_INT < 26) return false;                       // 取预览截图的 PixelCopy 需要 Android 8.0
+        if (!"refract".equals(WaveTransitionView.mode(this))) return false;            // 只有「截图折射」走这条路
+        if (sv == null || !sv.getHolder().getSurface().isValid()) return false;
         final int w = root.getWidth(), h = root.getHeight();
         if (w <= 0 || h <= 0) return false;
-        revealLaunch.run(sp, sh, w / 2f, h - 63f * dens, 0f, (float) Math.hypot(w, h),
-                (long) (WaveMath.forwardDuration() * 1000), new Runnable() { @Override public void run() {
-            root.removeView(sp); } });
+        final android.graphics.Bitmap splashBm = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        sp.draw(new android.graphics.Canvas(splashBm));                                // 启动画面截图（图标 + 澄影文字）
+        captureCameraForSplash(sp, splashBm, w, h, 0);
         return true;
     }
 
-    private void playSplashWave(final FrameLayout sp) {
+    /** 等预览真的画出来（不是黑的）再截；截图里叠上界面（按钮、变焦条等，不含启动画面）后开始波浪 */
+    private void captureCameraForSplash(final FrameLayout sp, final android.graphics.Bitmap splashBm, final int w, final int h, final int attempt) {
+        final android.graphics.Bitmap camBm = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            android.view.PixelCopy.request(sv, camBm, new android.view.PixelCopy.OnPixelCopyFinishedListener() {
+                @Override public void onPixelCopyFinished(int result) {
+                    if (result != android.view.PixelCopy.SUCCESS) { playSplashWaveLive(sp); return; }
+                    if (isBlankFrame(camBm) && attempt < 15) {                        // 预览还没出第一帧：过 200 毫秒再截，最多约 3 秒
+                        root.postDelayed(new Runnable() { @Override public void run() { captureCameraForSplash(sp, splashBm, w, h, attempt + 1); } }, 200);
+                        return;
+                    }
+                    drawUiOnto(camBm, sp);
+                    startSplashRefractWave(sp, splashBm, camBm, w);
+                }
+            }, new android.os.Handler(android.os.Looper.getMainLooper()));
+        } catch (Throwable t) {
+            playSplashWaveLive(sp);
+        }
+    }
+
+    private void startSplashRefractWave(final FrameLayout sp, android.graphics.Bitmap splashBm, android.graphics.Bitmap camBm, int w) {
+        final float dens = getResources().getDisplayMetrics().density;
+        final WaveTransitionView[] box = new WaveTransitionView[1];
+        box[0] = new WaveTransitionView(DualCameraActivity.this, splashBm, camBm, w / dens, true, new Runnable() {
+            @Override public void run() {
+                root.removeView(box[0]);
+                root.removeView(sp);
+            } });
+        root.addView(box[0], new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    /** 预览还是黑的（还没出画面）：抽 8×8 个点，亮的不到四分之一就算没出画面 */
+    private boolean isBlankFrame(android.graphics.Bitmap bm) {
+        int bright = 0, n = 0;
+        for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) {
+            int px = bm.getPixel(bm.getWidth() * x / 8 + bm.getWidth() / 16, bm.getHeight() * y / 8 + bm.getHeight() / 16);
+            int l = ((px >> 16) & 255) + ((px >> 8) & 255) + (px & 255);
+            if (l > 60) bright++;
+            n++;
+        }
+        return bright * 4 < n;
+    }
+
+    /** 把界面按原来的位置画到截图上（跳过启动画面和预览窗口本身） */
+    private void drawUiOnto(android.graphics.Bitmap bm, FrameLayout sp) {
+        android.graphics.Canvas c = new android.graphics.Canvas(bm);
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View ch = root.getChildAt(i);
+            if (ch == sp || ch == sv || ch.getVisibility() != View.VISIBLE) continue;
+            c.save();
+            c.translate(ch.getLeft(), ch.getTop());
+            ch.draw(c);
+            c.restore();
+        }
+    }
+
+    /** 实时版开屏（快速冷启动）：截图盖在上面，露出下面真实的拍摄界面 */
+    private void playSplashWaveLive(final FrameLayout sp) {
         if ("none".equals(WaveTransitionView.mode(this))) {   // 无：只有图标和文字，没有任何动效，直接开始拍摄
             root.removeView(sp);
             return;
         }
-        if (startSplashRenderIfOn(sp)) return;          // 折射版：启动画面自己折射着退开
         final int w = root.getWidth(), h = root.getHeight();
         if (w <= 0 || h <= 0) { sp.setVisibility(View.GONE); return; }
         // 1) 只截启动画面这一侧（静态内容，View.draw 就能画）。
@@ -1717,20 +1777,20 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         if (cam == 0) safeSet(rb, CaptureRequest.FLASH_MODE, (torchByReq && torchOn) ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
         if (reqStage < 2) safeSet(rb, CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<Integer>(fpsRange[cam][0], fpsRange[cam][1]));
         float z = reqZoom(cam);
-        // 注意：Camera2 规定设置了 CONTROL_ZOOM_RATIO 后 SCALER_CROP_REGION 会被忽略，所以两者不能混用：
-        //  - 没超过硬件上限：用 CONTROL_ZOOM_RATIO（画质最好）；
-        //  - 超过硬件上限（设置里的变焦扩充）：不写 CONTROL_ZOOM_RATIO，整段倍数都用 SCALER_CROP_REGION 完成。
-        boolean overHw = Build.VERSION.SDK_INT >= 30 && z > hwMax[cam] + 0.0001f;
-        if (Build.VERSION.SDK_INT >= 30 && !overHw) safeSet(rb, CaptureRequest.CONTROL_ZOOM_RATIO, Math.max(zoomMin[cam], z));
-        if (overHw || Build.VERSION.SDK_INT < 30) {
+        // 硬件只能放大到它自己的上限（常见 10×）：上限以内用 CONTROL_ZOOM_RATIO（过渡平滑）；超过的部分由 GL 软件放大（预览和录像都一样）
+        float hwZ = Math.min(z, hwMax[cam] > 0 ? hwMax[cam] : z);
+        if (Build.VERSION.SDK_INT >= 30) {
+            safeSet(rb, CaptureRequest.CONTROL_ZOOM_RATIO, Math.max(zoomMin[cam], hwZ));
+        } else {
             Rect a = activeArr[cam];
             if (a != null) {
-                float zz = Math.max(1f, z);
+                float zz = Math.max(1f, hwZ);
                 int w = Math.round(a.width() / zz), h = Math.round(a.height() / zz);
                 int l = a.left + (a.width() - w) / 2, t = a.top + (a.height() - h) / 2;
                 safeSet(rb, CaptureRequest.SCALER_CROP_REGION, new Rect(l, t, l + w, t + h));
             }
         }
+        if (gl != null) gl.setSoftZoom(cam, Math.max(1f, z / Math.max(1e-3f, hwZ)));
         // 测光区域 / 曝光补偿 / AE 锁：只在真的用到时才写（平时不写，走系统默认）。最简请求（reqStage >= 1）一律不写
         if (reqStage < 1) {
             MeteringRectangle[] mr = focusRegion[cam];

@@ -25,8 +25,8 @@ import java.util.Locale;
 final class ZoomBar extends View {
     interface Listener { void onZoom(float zoom); }
 
-    private static final double[] STOPS = {.5, 1, 2, 3, 5, 10, 15, 20, 25, 30};
-    private static final String[] LPRI = {"1", "10", "30", "5", "2", "3", "0.5", "0.6", "20", "15", "25"};
+    private static final double[] STOPS = {.5, 1, 2, 3, 5, 10, 15, 20, 25, 30, 50, 80, 100};
+    private static final String[] LPRI = {"1", "10", "30", "100", "5", "2", "3", "0.5", "0.6", "20", "15", "25", "50", "80"};
     private static final double[] MAJ_BASE = {1, 2, 3, 5, 10, 15, 20, 25, 30, 50, 80, 100};
     /** 设置「变焦速度」：1× → 这个倍数走 34.7% 屏宽（10 / 15 / 20 / 25 / 30，默认 30） */
     static double spdMax = 30;
@@ -286,14 +286,26 @@ final class ZoomBar extends View {
         c.restore();
     }
 
+    /** 按屏幕宽度自动匹配：药丸总宽超过屏幕时等比例缩小按钮（最小 50%），保证不会拖到屏幕外面 */
+    private float fitK = 1f;
+    private float bs(int k) { return btnSize[k] * fitK; }
+    private void computeFit(float W) {
+        int[] vs = visibleStops();
+        float w = 0;
+        for (int i = 0; i < vs.length; i++) w += btnSize[vs[i]] + (i > 0 ? 2 : 0);
+        float avail = W - 16f;
+        fitK = (w > avail && w > 0) ? Math.max(0.5f, avail / w) : 1f;
+    }
+
     private void drawPill(Canvas c, float W, float H) {
+        computeFit(W);
         float a = 1f - dialP;
         if (a <= 0.01f) return;
         int[] vs = visibleStops();
         if (vs.length == 0) return;
         float gap = 2f, pad = 5f, w = pad * 2;
         float maxB = 0;
-        for (int i = 0; i < vs.length; i++) { w += btnSize[vs[i]]; maxB = Math.max(maxB, btnSize[vs[i]]); if (i > 0) w += gap; }
+        for (int i = 0; i < vs.length; i++) { w += bs(vs[i]); maxB = Math.max(maxB, bs(vs[i])); if (i > 0) w += gap; }
         float h = maxB + pad * 2;
         float sc = .7f + .3f * a, ty = 14f * (1f - a);
         c.save();
@@ -316,7 +328,7 @@ final class ZoomBar extends View {
         double z = Math.exp(lz);
         for (int i = 0; i < vs.length; i++) {
             int k = vs[i];
-            float s = btnSize[k], cy = top + h / 2f, bx = x + s / 2f;
+            float s = bs(k), cy = top + h / 2f, bx = x + s / 2f;
             boolean on = k == act;
             if (on) {
                 p.setStyle(Paint.Style.FILL); p.setColor(argb(a * .42f, 0, 0, 0));
@@ -436,7 +448,7 @@ final class ZoomBar extends View {
         float W = getWidth() / dens, H = getHeight() / dens;
         int[] vs = visibleStops();
         float w = 10;
-        for (int i = 0; i < vs.length; i++) w += btnSize[vs[i]] + (i > 0 ? 2 : 0);
+        for (int i = 0; i < vs.length; i++) w += bs(vs[i]) + (i > 0 ? 2 : 0);
         float left = W / 2 - w / 2 - 6, right = W / 2 + w / 2 + 6, bottom = H - 14 + 6, top = H - 14 - 52 - 6;
         return x >= left && x <= right && y >= top && y <= bottom;
     }
@@ -509,10 +521,10 @@ final class ZoomBar extends View {
                     float W = getWidth() / dens, H2 = getHeight() / dens;
                     int[] vs = visibleStops();
                     float w = 10;
-                    for (int i = 0; i < vs.length; i++) w += btnSize[vs[i]] + (i > 0 ? 2 : 0);
+                    for (int i = 0; i < vs.length; i++) w += bs(vs[i]) + (i > 0 ? 2 : 0);
                     float px = W / 2 - w / 2 + 5;
                     for (int i = 0; i < vs.length; i++) {
-                        float s = btnSize[vs[i]];
+                        float s = bs(vs[i]);
                         if (x >= px - 1 && x <= px + s + 1) { zoomTo(STOPS[vs[i]]); break; }
                         px += s + 2;
                     }

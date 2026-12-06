@@ -67,6 +67,7 @@ public final class ZoomSheetAnim {
                           final GradientDrawable cardBg, final int cornerStart, final int cornerEnd,
                           final View[] fadeViews, final Runnable onEnd) {
         card.post(new Runnable() { @Override public void run() {
+            // 必须写类名：匿名 Runnable 自己有无参 run()，不加类名 javac 会把它当成这个无参 run() 而报参数不匹配
             ZoomSheetAnim.run(card, source, dim, cardBg, cornerStart, cornerEnd, fadeViews, onEnd, true);
         } });
     }

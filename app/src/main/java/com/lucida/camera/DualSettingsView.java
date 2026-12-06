@@ -41,9 +41,6 @@ final class DualSettingsView extends FrameLayout {
     /** 正在播的覆盖层，以及它是不是前进（前进中途按返回要倒放） */
     private WaveTransitionView waveBox;
     private boolean waveForward;
-    // 页面自己带折射（RenderEffect）：共用的折射动画（见 RevealAnimator）
-    private final RevealAnimator reveal = new RevealAnimator();
-    private SettingsPageView revealPage;
     /** 「故障报告」页面（用来判断返回时要不要播波浪） */
     private SettingsPageView logPage;
 
@@ -146,8 +143,7 @@ final class DualSettingsView extends FrameLayout {
     /** 左上角返回 / 系统返回键：预设顺序页 → 子页 → 关闭设置 */
     void back() {
         if (animating) {                                   // 动画中途按返回：前进中就从当前位置倒放
-            if (reveal.isRunning() && waveForward) reverseReveal();     // 折射版前进中途返回：从当前位置倒放
-            else if (waveBox != null && waveForward) waveBox.reverse();
+            if (waveBox != null && waveForward) waveBox.reverse();
             return;
         }
         if (orderOverlay != null) { closeOrder(); return; }
@@ -281,7 +277,6 @@ final class DualSettingsView extends FrameLayout {
     /** 设置 → 故障报告（实时版）：故障报告页直接放进栈（不做滑动），覆盖层用设置的截图「收回」，
      *  波浪扫过的地方露出真实的故障报告页。播的过程中按返回，从当前位置倒放（见 back）。 */
     private void pushWave(SettingsPageView from, final SettingsPageView to, int w, int h, String cacheKey) {
-        if (renderMode() && renderPush(to, w, h)) return;          // 设置「页面自己带折射」：走 RenderEffect
         final float dens = getResources().getDisplayMetrics().density;
         String mode = WaveTransitionView.mode(getContext());
         if ("none".equals(mode)) {                                    // 无：没有任何动效，直接切换
@@ -314,7 +309,6 @@ final class DualSettingsView extends FrameLayout {
 
     /** 故障报告 → 设置（实时版）：故障报告页留在下面，覆盖层从它开始收回，收完露出设置，再把故障报告页移走 */
     private void backWave(final SettingsPageView top, SettingsPageView under, int w, int h) {
-        if (renderMode() && renderBack(top, under, w, h)) return;   // 设置「页面自己带折射」：走 RenderEffect
         final float dens = getResources().getDisplayMetrics().density;
         under.rebuild();                                             // 右侧的当前值要刷新
         String mode = WaveTransitionView.mode(getContext());
@@ -340,63 +334,6 @@ final class DualSettingsView extends FrameLayout {
             } });
         waveBox = box[0];
         addView(box[0], new FrameLayout.LayoutParams(-1, -1));
-    }
-
-    // ───── 页面自己带折射（RenderEffect，Android 13+）：设置 ⇄ 故障报告 ─────
-
-    /** 是否走「页面自己带折射」：设置选的是 render，并且系统是 Android 13 及以上 */
-    private boolean renderMode() {
-        if (true) return false;   // 页面自己带折射：已按用户要求关闭
-        if (android.os.Build.VERSION.SDK_INT < 33) return false;
-        String v = getContext().getSharedPreferences("lucida_dual", android.content.Context.MODE_PRIVATE).getString("waveBlur", "soft");
-        return "render".equals(v);
-    }
-
-    /** 设置 → 故障报告：故障报告页直接放好，折射圆从底部光源长出来。失败返回 false，走普通波浪 */
-    private boolean renderPush(final SettingsPageView to, int w, int h) {
-        android.graphics.RuntimeShader sh = RevealAnimator.newShader(false);
-        if (sh == null) return false;
-        float dens = getResources().getDisplayMetrics().density;
-        stack.add(to);
-        pages.addView(to, new FrameLayout.LayoutParams(-1, -1));
-        if (!to.isHardwareAccelerated()) {                 // 不是硬件绘制：折射不会生效，撤掉，走普通波浪
-            stack.remove(to);
-            pages.removeView(to);
-            return false;
-        }
-        revealPage = to;
-        animating = true;
-        waveForward = true;
-        reveal.run(to, sh, w / 2f, h - 63f * dens, 0f, (float) Math.hypot(w, h),
-                (long) (WaveMath.forwardDuration() * 1000), new Runnable() { @Override public void run() {
-            waveForward = false; animating = false; revealPage = null; } });
-        return true;
-    }
-
-    /** 故障报告 → 设置：故障报告页留在下面，折射圆收回到光源，收完移走故障报告页 */
-    private boolean renderBack(final SettingsPageView top, SettingsPageView under, int w, int h) {
-        android.graphics.RuntimeShader sh = RevealAnimator.newShader(false);
-        if (sh == null || !top.isHardwareAccelerated()) return false;
-        float dens = getResources().getDisplayMetrics().density;
-        under.rebuild();
-        animating = true;
-        waveForward = false;
-        reveal.run(top, sh, w / 2f, h - 63f * dens, (float) Math.hypot(w, h), 0f,
-                (long) (WaveMath.reverseDuration() * 1000), new Runnable() { @Override public void run() {
-            stack.remove(top); pages.removeView(top); logPage = null;
-            animating = false; waveForward = false; } });
-        return true;
-    }
-
-    /** 折射版前进中途按返回：从当前位置直接倒放回设置 */
-    private void reverseReveal() {
-        if (!reveal.isRunning()) return;
-        final SettingsPageView page = revealPage;
-        float cur = reveal.radius();
-        long dur = (long) (WaveMath.reverseDuration() * 1000 * (cur / Math.max(1f, reveal.maxR())));
-        reveal.run(reveal.view(), reveal.shader(), reveal.cx(), reveal.cy(), cur, 0f, dur, new Runnable() { @Override public void run() {
-            if (page != null) { stack.remove(page); pages.removeView(page); }
-            logPage = null; animating = false; waveForward = false; revealPage = null; } });
     }
 
     void openOrder() {

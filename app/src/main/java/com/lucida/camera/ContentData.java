@@ -18,12 +18,30 @@ final class ContentData {
         List<UpdateEntry> all = new ArrayList<UpdateEntry>();
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("安卓编译修正", "开屏调度方法在合并时被误删，补回；「截图折射」开屏重新接上，不再是没人调用的孤儿代码。"));
+            all.add(new UpdateEntry("3.7.1", "2026-12-06", "new", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("开屏动画", "「截图折射」会等相机画面真的出来（不是黑的）再截图，叠上按钮和变焦条后开始波浪；「快速冷启动」直接露出真实界面；「无」直接开始拍摄。"));
+            it.add(new UpdateItem("变焦", "有长焦镜头就优先切到长焦，没有就用数码放大，一直到 100×；硬件以内用系统变焦，超出的部分由 GL 软件放大，预览和录像一致。"));
+            it.add(new UpdateItem("变焦刻度", "补上 50× / 80× / 100×，药丸按屏幕宽度自动等比例缩小，不会超出屏幕。"));
+            it.add(new UpdateItem("清理", "删掉了不再使用的 RenderEffect 折射代码。"));
+            all.add(new UpdateEntry("3.7.0", "2026-12-06", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("安卓编译修正", "缩放动画文件里两处调用被匿名类遮蔽导致无法编译，已加类名限定；行为不变。"));
+            all.add(new UpdateEntry("3.6.2", "2026-12-06", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("多功能面板缩回不再闪烁", "修好了缩回到按钮的最后一刻，面板整张闪回、出现一个大胶囊再消失的问题（录屏里约 0.13 秒）；现在缩到按钮上就融进去，干净利落。"));
             it.add(new UpdateItem("展开不再回弹", "去掉了展开时「冲过头再弹回」，先快后缓、丝滑到位；和调色盘的滑入滑出用同一套手感。"));
             it.add(new UpdateItem("中途点击不再乱跳", "展开没完就关，从当前位置往回缩，不会先跳回起点再动。"));
             it.add(new UpdateItem("点「调色盘」首尾相接", "面板缩回进行到一半多时，调色盘就开始从下方升起，中间不再空一下。"));
             it.add(new UpdateItem("安卓编译修正", "全景页的 setImmersive 和系统方法撞名导致无法编译，已改名。"));
-            all.add(new UpdateEntry("3.6.1", "2026-12-05", "new", it));
+            all.add(new UpdateEntry("3.6.1", "2026-12-05", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();

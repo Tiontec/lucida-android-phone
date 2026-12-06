@@ -298,11 +298,27 @@ final class GlComposer {
         drawCam(secCam, state.rect(1, W, H), W, H, state.style == DualState.STYLE_PIP);
     }
 
+    /** 软件数码变焦（超过硬件上限的部分）：纹理坐标以画面中心放大；1 = 不放大 */
+    private volatile float softZoom0 = 1f, softZoom1 = 1f;
+    void setSoftZoom(int cam, float s) { if (cam == 0) softZoom0 = Math.max(1f, s); else softZoom1 = Math.max(1f, s); }
+    private final float[] tmTex = new float[16], tmZoom = new float[16];
+
+    /** 把纹理坐标矩阵上传给着色器；有软件变焦时先乘上以中心为原点的缩放 */
+    private void uploadTexMat(int cam) {
+        float s = cam == 0 ? softZoom0 : softZoom1;
+        if (s <= 1.0001f) { GLES20.glUniformMatrix4fv(uTexMat, 1, false, texMat[cam], 0); return; }
+        android.opengl.Matrix.setIdentityM(tmZoom, 0);
+        float k = 1f / s, o = 0.5f - 0.5f * k;
+        tmZoom[0] = k; tmZoom[5] = k; tmZoom[12] = o; tmZoom[13] = o;
+        android.opengl.Matrix.multiplyMM(tmTex, 0, tmZoom, 0, texMat[cam], 0);
+        GLES20.glUniformMatrix4fv(uTexMat, 1, false, tmTex, 0);
+    }
+
     private void drawCam(int cam, float[] r, int W, int H, boolean rounded) {
         GLES20.glUseProgram(prog);
         GLES20.glUniform4f(uRect, r[0], r[1], r[2], r[3]);
         GLES20.glUniformMatrix4fv(uUv, 1, false, buildUvMatrix(cam, r[2] * W, r[3] * H), 0);
-        GLES20.glUniformMatrix4fv(uTexMat, 1, false, texMat[cam], 0);
+        uploadTexMat(cam);
         float ph = r[3] * H;
         float asp = (r[2] * W) / ph;
         int bm = borderMode;
