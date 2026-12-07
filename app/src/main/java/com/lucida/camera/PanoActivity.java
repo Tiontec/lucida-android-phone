@@ -41,7 +41,7 @@ import java.util.List;
  * 这一版还没有：拍摄 / 拼接（下一版）。数据只在本机（应用私有目录），不联网。
  */
 public class PanoActivity extends Activity {
-    private static final int REQ_IMPORT = 701, REQ_EXPORT = 702;
+    private static final int REQ_IMPORT = 701, REQ_EXPORT = 702, REQ_SHOOT = 703;
     private static final long MAX_IMPORT_BYTES = 200L * 1024 * 1024;
 
     private PanoStore store;
@@ -117,9 +117,7 @@ public class PanoActivity extends Activity {
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.HORIZONTAL);
         TextView shoot = bigButton("拍摄全景", true);
-        shoot.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            toast("拍摄和拼接功能会在后面的版本开放；这一版先支持导入、查看和导出。");
-        } });
+        shoot.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startShoot(); } });
         TextView imp2 = bigButton("导入球形全景", false);
         imp2.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { pickImport(); } });
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, dp(92), 1f);
@@ -130,7 +128,7 @@ public class PanoActivity extends Activity {
         heroLp.topMargin = dp(6); heroLp.bottomMargin = dp(12);
         body.addView(hero, heroLp);
         // 说明
-        TextView note = DualUi.label(this, "数据只在本机：导入、查看都在你的手机里完成，不会上传到任何服务器。这个列表保存在应用自己的目录里，卸载应用或清除应用数据会让它消失；想长期保存请点全景右上角「···」或查看页的菜单里的「导出」，得到 .sphere 文件，存到「文件」里，随时可以重新导入（网页版澄影的 .sphere 也能导入）。", 12.5f, 0x8CFFFFFF);
+        TextView note = DualUi.label(this, "数据只在本机：拍摄、拼接、导入、查看都在你的手机里完成，不会上传到任何服务器。这个列表保存在应用自己的目录里，卸载应用或清除应用数据会让它消失；想长期保存请点全景右上角「···」或查看页的菜单里的「导出」，得到 .sphere 文件，存到「文件」里，随时可以重新导入（网页版澄影的 .sphere 也能导入）。", 12.5f, 0x8CFFFFFF);
         note.setLineSpacing(0f, 1.25f);
         note.setPadding(dp(14), dp(11), dp(14), dp(11));
         note.setBackground(DualUi.round(0x0DFFFFFF, 16, this));
@@ -155,7 +153,7 @@ public class PanoActivity extends Activity {
         viewerPage.setBackgroundColor(Color.BLACK);
         gl = new PanoGlView(this);
         gl.setListener(new PanoGlView.Listener() {
-            @Override public void onTap() { uiImmersive(!immersive); }
+            @Override public void onTap() { setBarsHidden(!immersive); }
             @Override public void onError(String msg) { vLoading.setVisibility(View.GONE); alert("无法显示", msg); }
             @Override public void onNeedTexture() { if (cur != null && viewerPage.getVisibility() == View.VISIBLE && !loading && !gl.hasTexture()) loadCurrent(); }
         });
@@ -341,8 +339,23 @@ public class PanoActivity extends Activity {
         }
     }
 
+    /** 进入拍摄页（水平一圈，陀螺仪引导）；需要陀螺仪 */
+    private void startShoot() {
+        if (busy) return;
+        startActivityForResult(new Intent(this, PanoCaptureActivity.class), REQ_SHOOT);
+    }
+
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_SHOOT) {
+            if (res != RESULT_OK || data == null) return;
+            PanoStore.Meta m = store.get(data.getStringExtra(PanoCaptureActivity.EXTRA_ID));
+            refreshList();
+            if (m != null) openViewer(m);
+            String warn = data.getStringExtra("warn");
+            if (warn != null && warn.length() > 0) toast(warn);
+            return;
+        }
         if (res != RESULT_OK || data == null || data.getData() == null) { pendingExportId = null; return; }
         final Uri uri = data.getData();
         if (req == REQ_IMPORT) importUri(uri);
@@ -478,7 +491,7 @@ public class PanoActivity extends Activity {
         viewerPage.setVisibility(View.VISIBLE);
         vName.setText(m.name);
         vSub.setText(PanoStore.fmtDate(m.created) + " · " + PanoStore.fmtSize(m.size));
-        uiImmersive(false);
+        setBarsHidden(false);
         gl.animate().cancel();
         gl.setAlpha(0f);                                        // 新的全景载入好之前先隐藏，避免闪出上一张的残影
         gl.resetView();
@@ -516,7 +529,8 @@ public class PanoActivity extends Activity {
         } }, "pano-load").start();
     }
 
-    private void uiImmersive(boolean on) {
+    /** 隐藏 / 显示顶栏。注意不能叫 setImmersive：Activity 自己有一个同名的 public 方法，子类写 private 会编译失败 */
+    private void setBarsHidden(boolean on) {
         immersive = on;
         topBar.animate().alpha(on ? 0f : 1f).translationY(on ? -dp(20) : 0f).setDuration(260).start();
         topBar.setClickable(!on);
@@ -539,7 +553,7 @@ public class PanoActivity extends Activity {
     }
 
     private void showInfo(PanoStore.Meta m) {
-        String src = PanoStore.SOURCE_SPHERE.equals(m.source) ? "导入 .sphere" : "导入 2:1 全景图";
+        String src = PanoStore.SOURCE_SPHERE.equals(m.source) ? "导入 .sphere" : ("camera".equals(m.source) ? "相机拍摄" : "导入 2:1 全景图");
         StringBuilder sb = new StringBuilder();
         sb.append("名称：").append(m.name).append("\n创建时间：").append(PanoStore.fmtDate(m.created))
                 .append("\n文件大小：").append(PanoStore.fmtSize(m.size)).append("（.sphere）\n分辨率：").append(m.w).append(" × ").append(m.h)
