@@ -34,11 +34,10 @@ final class SettingsData {
             List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
             {
                 List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
-                opts.add(new SettingsRegistry.Option("soft", "快速冷启动", "实时播放第二个页面，没有折射（默认）", "快速冷启动", false));
+                opts.add(new SettingsRegistry.Option("soft", "快速冷启动", "波浪推走旧页面，下面是实时的新页面，边播边能点（默认）", "快速冷启动", false));
                 opts.add(new SettingsRegistry.Option("clear", "截图折射", "截图抓取页面，做折射效果（静态）", "截图折射", false));
-                opts.add(new SettingsRegistry.Option("none", "无", "没有任何动效，直接开始拍摄或切换页面", "无", false));
                 List<String> notes = new ArrayList<String>();
-                items.add(new SettingsRegistry.Item("waveBlur", "波浪动效", "所有波浪动画用哪种效果。快速冷启动（默认）/ 截图折射 / 无；安卓和苹果相同", SettingsRegistry.T_RADIO, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "soft", opts, notes, "", false, false, "waveform", 0, 0));
+                items.add(new SettingsRegistry.Item("waveBlur", "波浪动效", "所有波浪动画用哪种效果。快速冷启动（默认）/ 截图折射；安卓和苹果相同", SettingsRegistry.T_RADIO, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "soft", opts, notes, "", false, false, "waveform", 0, 0));
             }
             groups.add(new SettingsRegistry.Group("", "", items));
         }

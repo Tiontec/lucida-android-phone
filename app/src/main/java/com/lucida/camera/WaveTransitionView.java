@@ -40,12 +40,10 @@ final class WaveTransitionView extends GLSurfaceView {
     /** 播完时最后停在哪一侧（true = 停在故障报告） */
     boolean endedRevealed() { return renderer.endedRevealed(); }
 
-    /** 波浪模式（和苹果同名）："live" = 快速冷启动（实时）；"refract" = 截图折射（静态）；"none" = 无 */
+    /** 波浪模式（和苹果同名）："live" = 快速冷启动（实时）；"refract" = 截图折射（静态）。「无」选项已删除，以前存过 none 的当作 live。 */
     static String mode(Context c) {
         String v = c.getSharedPreferences("lucida_dual", Context.MODE_PRIVATE).getString("waveBlur", "soft");
-        if ("clear".equals(v)) return "refract";
-        if ("none".equals(v)) return "none";
-        return "live";
+        return "clear".equals(v) ? "refract" : "live";
     }
 
     /** 读取设置里的「波浪动效」（存在 lucida_dual 里）：无模糊 → 0.01，否则微模糊 4 */

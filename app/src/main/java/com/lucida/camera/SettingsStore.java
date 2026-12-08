@@ -67,6 +67,10 @@ final class SettingsStore {
         if (id.equals("level")) return b(p.level);
         if (id.equals("countVibrate")) return b(p.countVibrate);
         if (id.equals("panelOrder")) { try { return p.sp.getString("panelOrder", ""); } catch (Throwable t) { return ""; } }
+        // 「波浪动效」的「无」选项已经删掉：以前存过 none 的，统一当作快速冷启动（soft），设置页里才会有一项被勾上
+        if (id.equals("waveBlur")) {
+            try { if ("none".equals(p.sp.getString("waveBlur", null))) return "soft"; } catch (Throwable ignore) { }
+        }
         // 旧值 0（只存实况）/ 1（实况 + 静态照片）统一迁移为 pair（照片 + 视频）：两个旧值都不丢信息
         if (id.equals("sLiveStill")) {
             try {
