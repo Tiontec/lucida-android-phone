@@ -10,8 +10,8 @@ android {
         applicationId 'com.lucida.rebuild.android'
         minSdk 24
         targetSdk 34
-        versionCode 300900
-        versionName '3.9.0'
+        versionCode 300901
+        versionName '3.9.1'
     }
     buildFeatures { buildConfig true; compose true }
     signingConfigs {

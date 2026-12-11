@@ -50,9 +50,14 @@ internal class SimpleOwner : LifecycleOwner, ViewModelStoreOwner, SavedStateRegi
 }
 
 /** [ComposeHost.attach] 返回的句柄：持有这个覆盖层自己的 owner，`dispose()` 结束生命周期并从父布局里移除自己 */
-class ComposeOverlay internal constructor(private val owner: SimpleOwner, val view: ComposeView) {
+class ComposeOverlay internal constructor(private val owner: SimpleOwner, private var root: View, val view: ComposeView) {
     fun dispose() {
         owner.stop()
+        // 窗口根上的 owner 是为了 Recomposer 沿父链找得到而挂的（见 attach），关闭放大页时摘掉，
+        // 免得窗口上留着一个已经 DESTROYED 的 owner。
+        root.setViewTreeLifecycleOwner(null)
+        root.setViewTreeViewModelStoreOwner(null)
+        root.setViewTreeSavedStateRegistryOwner(null)
         (view.parent as? ViewGroup)?.removeView(view)
     }
 }
@@ -62,6 +67,16 @@ object ComposeHost {
      * 建一个 [ComposeView]，挂好三个 owner，加进 [parent]，并把 [content] 设为它的内容。
      * 调用方（Java）负责把返回值的 [ComposeOverlay.view] 摆到合适的位置（layoutParams），
      * 并在放大页关闭时调用 [ComposeOverlay.dispose]。
+     *
+     * **调用时序（3.9.1 修复闪退后成为硬性要求）：[parent] 必须已经挂进窗口树**（本工程里就是先
+     * `addView(v)` 把放大页覆盖层挂上、再调本方法）。原因：ComposeView 一挂进窗口就会同步创建组合，
+     * 并沿父链向上（从 content 容器的直接子 View 一路到 DecorView，`androidx.lifecycle` 的
+     * `findViewTreeLifecycleOwner` 只向上找）取 LifecycleOwner 来创建 Recomposer——挂在 ComposeView
+     * 自己身上它永远看不到，直接抛 `IllegalStateException("ViewTreeLifecycleOwner not found")` 闪退。
+     * 所以除了挂在 ComposeView 上（给 `LocalLifecycleOwner` / savedstate 用，从自己就能拿到），还要把
+     * owner 再挂到窗口根 View 上（此时 [parent.rootView] 才是真正的 DecorView；挂早了 parent 还没
+     * 挂进窗口，rootView 是 parent 自己，一样找不到）。Compose 的 Recomposer 在 owner ON_DESTROY
+     * （dispose）后会自动清掉自己占的坑，下次打开会重新创建，串行打开多张照片没问题。
      */
     @JvmStatic
     fun attach(context: Context, parent: ViewGroup, content: @Composable () -> Unit): ComposeOverlay {
@@ -72,7 +87,11 @@ object ComposeHost {
         view.setViewTreeViewModelStoreOwner(owner)
         view.setViewTreeSavedStateRegistryOwner(owner)
         view.setContent(content)
+        val root = parent.rootView
+        root.setViewTreeLifecycleOwner(owner)
+        root.setViewTreeViewModelStoreOwner(owner)
+        root.setViewTreeSavedStateRegistryOwner(owner)
         parent.addView(view as View)
-        return ComposeOverlay(owner, view)
+        return ComposeOverlay(owner, root, view)
     }
 }

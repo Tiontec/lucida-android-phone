@@ -1,3 +1,17 @@
+# 3.9.1 更新说明（安卓）
+
+## 修复了什么：相册点开一张照片闪退
+
+3.9.0 装到真机上，相册里点开任何一张照片都会闪退，而且故障日记里没有记录。原因和修复：
+
+- **闪退原因**：3.9.0 第一次把 Compose 接进工程，`ComposeHost` 把 Compose 需要的三个 owner（Lifecycle / ViewModelStore / SavedStateRegistry）挂在 **ComposeView 自己身上**。但 ComposeView 挂进窗口、开始创建组合时，Compose 要**沿着 View 树的父链向上**（从 content 容器的直接子 View 一路到窗口根）找 LifecycleOwner 来创建 Recomposer——挂在它自己身上，向上找永远看不到，直接抛 `IllegalStateException("ViewTreeLifecycleOwner not found")` 闪退。（对照了 compose-ui 1.7.1 的源码确认的机制。）
+- **修法**：除了挂在 ComposeView 上（给 `LocalLifecycleOwner`、savedstate 用），把三个 owner 再挂到**窗口根 View** 上一份，关闭放大页时摘掉。并且 `AlbumNavHost.attach(...)` 改为在放大页覆盖层挂进窗口**之后**调用（挂早了「窗口根」还只是没进树的覆盖层自己，一样找不到）。
+- **顺带修**：删除最后一张照片关掉放大页时，现在也走统一的关闭路径，把导航栏的 Compose owner 一起收掉（原来直接 removeView，owner 泄漏）。
+- **加了兜底**：导航栏初始化包了 try/catch——万一某台设备上 Compose 运行时初始化失败，把完整堆栈记进故障日记，本张照片降级为不显示导航栏，**App 不闪退**。
+- **关于「故障日记没记录」**：没有复现环境无法百分百定位为什么没记上（崩溃钩子是同步落盘的，理论上 Java 层崩溃必有记录）；加了上面的兜底日志后，这类问题以后日记里一定看得到。如果这版还出现任何异常，请把故障日记导出发我。
+
+其余没有变化：功能、界面和 3.9.0 一致。版本号升到 3.9.1（versionCode 300901），可以直接覆盖安装。
+
 # 3.9.0 更新说明（两端）
 
 ## 这一版做了什么：相册放大页导航栏（框架，占位版）

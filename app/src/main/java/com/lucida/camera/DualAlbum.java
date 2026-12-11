@@ -311,6 +311,7 @@ final class DualAlbum extends FrameLayout {
 
         // 3.9.0：底部导航栏（Compose，占位版——编辑 / 调色盘 / 滤镜影调 / 关于 / 马赛克 / 水印这一版只做外观和点击反馈，
         // 真正的功能留给后面的任务）。删除沿用原来的那一套逻辑，只是入口从原来右上角的文字按钮搬进了导航栏。
+        // 3.9.1 修复点开照片闪退：attach 必须在 v 挂进窗口树之后调用（见 ComposeHost.attach 注释）。
         final Runnable[] doDelete = new Runnable[1];
         doDelete[0] = new Runnable() { @Override public void run() {
             final DualLibrary.Entry e = list.get(cur[0]);
@@ -319,7 +320,7 @@ final class DualAlbum extends FrameLayout {
                 reload();
                 int i = list.indexOf(e);
                 if (i >= 0) list.remove(i);
-                if (list.isEmpty()) { removeView(v); viewing = false; return; }
+                if (list.isEmpty()) { closeOverlay[0].run(); return; }   // 3.9.1：走 closeOverlay 把导航栏的 Compose owner 一起收掉
                 cur[0] = Math.min(cur[0], list.size() - 1); show[0].run();
             } });
         } };
@@ -332,24 +333,39 @@ final class DualAlbum extends FrameLayout {
                 android.widget.Toast.makeText(c, label + "：即将推出", android.widget.Toast.LENGTH_SHORT).show();
             }
         };
-        final AlbumNavHandle nav = AlbumNavHost.attach(c, v, true, navListener);
-        // 3.9.0 修复：ComposeHost 只把 ComposeView 加进了覆盖层，没指定位置——FrameLayout 默认把它摆在左上角，
-        // 导航栏会盖在放大页顶部压住返回按钮。这里显式设为「宽度撑满、高度自适应、贴底」，导航栏才贴在放大页底部
-        //（水平居中由 AlbumNavBar 内部的 wrapContentWidth 保证，手势条高度由上面的 insets 回调喂进去）。
-        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        nav.getOverlayView().setLayoutParams(navLp);
         final float density = c.getResources().getDisplayMetrics().density;
-        v.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-            @Override public android.view.WindowInsets onApplyWindowInsets(View x, android.view.WindowInsets in) {
-                nav.setBottomInsetPx(in.getSystemWindowInsetBottom(), density);
-                return in;
-            }
-        });
-        v.requestApplyInsets();
-        closeOverlay[0] = new Runnable() { @Override public void run() { nav.dispose(); removeView(v); viewing = false; } };
-
         viewing = true;
         addView(v, new FrameLayout.LayoutParams(-1, -1));
+
+        // 3.9.0：底部导航栏（Compose，占位版——编辑 / 调色盘 / 滤镜影调 / 关于 / 马赛克 / 水印这一版只做外观和点击反馈，
+        // 真正的功能留给后面的任务）。删除沿用原来的那一套逻辑，只是入口从原来右上角的文字按钮搬进了导航栏。
+        // 3.9.1 修复点开照片闪退：attach 必须在 v 挂进窗口树之后调用——Compose 建组合 / Recomposer 时要沿父链
+        // 向上找 LifecycleOwner（见 ComposeHost.attach 注释），v 还没挂进去时根 View 不对，一挂就崩。
+        // 另外加了兜底：万一 Compose 运行时在这台设备上初始化失败，把完整堆栈记进故障日记，本张照片降级为
+        // 没有导航栏，App 不闪退。
+        AlbumNavHandle nav = null;
+        try {
+            nav = AlbumNavHost.attach(c, v, true, navListener);
+        } catch (Throwable t) {
+            AppLog.error("相册", "底部导航栏初始化失败（本张照片不显示导航栏）：\n" + android.util.Log.getStackTraceString(t));
+        }
+        final AlbumNavHandle navF = nav;
+        if (navF != null) {
+            // 导航栏位置：显式「宽度撑满、高度自适应、贴底」——FrameLayout 默认把子 View 摆左上角，会盖住放大页
+            // 顶部压住返回按钮；水平居中由 AlbumNavBar 内部的 wrapContentWidth 保证，手势条高度由 insets 回调喂进去。
+            FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+            navF.getOverlayView().setLayoutParams(navLp);
+            v.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override public android.view.WindowInsets onApplyWindowInsets(View x, android.view.WindowInsets in) {
+                    navF.setBottomInsetPx(in.getSystemWindowInsetBottom(), density);
+                    return in;
+                }
+            });
+            v.requestApplyInsets();
+            closeOverlay[0] = new Runnable() { @Override public void run() { navF.dispose(); removeView(v); viewing = false; } };
+        } else {
+            closeOverlay[0] = new Runnable() { @Override public void run() { removeView(v); viewing = false; } };
+        }
     }
 
     /** 播放动态照片里内嵌的那段视频（盖在照片上，播完 / 点一下就收起） */
