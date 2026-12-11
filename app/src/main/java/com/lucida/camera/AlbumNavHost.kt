@@ -1,6 +1,7 @@
 package com.lucida.camera
 
 import android.content.Context
+import android.view.View
 import android.view.ViewGroup
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -18,6 +19,9 @@ import androidx.compose.ui.unit.dp
  * `MutableState` 存：Java 随时调用 [AlbumNavHandle.setBottomInsetPx]，Compose 这边会自动跟着重新布局。
  */
 class AlbumNavHandle internal constructor(private val overlay: ComposeOverlay, private val insetDp: MutableState<Dp>) {
+    /** 导航栏的根 View（ComposeView）。Java 侧设置摆放位置时用它（overlay 本身是 private，Java 拿不到）。 */
+    val overlayView: View get() = overlay.view
+
     /** [px] 是 `WindowInsets.getSystemWindowInsetBottom()` 的像素值；[density] 是 `DisplayMetrics.density` */
     fun setBottomInsetPx(px: Int, density: Float) {
         insetDp.value = (px / density).dp

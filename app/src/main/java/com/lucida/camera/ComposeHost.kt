@@ -24,7 +24,9 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
  *
  * 用法：每次调用 [attach] 建一个新的（放大页每次打开都是新的覆盖层，跟着它的生命周期走），放大页关闭时调用 [ComposeOverlay.dispose]。
  */
-private class SimpleOwner : LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
+// 3.9.0 修复：原来是 private class——ComposeOverlay 的 internal 构造器把它的类型暴露在签名里，
+// Kotlin 不允许 internal API 暴露 file-private 类型（第一次 CI 报错），提升为 internal 即可。
+internal class SimpleOwner : LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateController = SavedStateRegistryController.create(this)
     override val lifecycle: Lifecycle get() = lifecycleRegistry

@@ -333,6 +333,11 @@ final class DualAlbum extends FrameLayout {
             }
         };
         final AlbumNavHandle nav = AlbumNavHost.attach(c, v, true, navListener);
+        // 3.9.0 修复：ComposeHost 只把 ComposeView 加进了覆盖层，没指定位置——FrameLayout 默认把它摆在左上角，
+        // 导航栏会盖在放大页顶部压住返回按钮。这里显式设为「宽度撑满、高度自适应、贴底」，导航栏才贴在放大页底部
+        //（水平居中由 AlbumNavBar 内部的 wrapContentWidth 保证，手势条高度由上面的 insets 回调喂进去）。
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        nav.getOverlayView().setLayoutParams(navLp);
         final float density = c.getResources().getDisplayMetrics().density;
         v.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override public android.view.WindowInsets onApplyWindowInsets(View x, android.view.WindowInsets in) {

@@ -50,7 +50,11 @@ dependencies {
     implementation 'androidx.compose.material3:material3'
     debugImplementation 'androidx.compose.ui:ui-tooling'
     implementation 'androidx.compose.ui:ui-tooling-preview'
-    // ComposeView 需要这三个（替 ComponentActivity 手动提供，见 ComposeHost.kt）
+    // ComposeView 需要这几个（替 ComponentActivity 手动提供，见 ComposeHost.kt）。
+    // 3.9.0 修复：SimpleOwner 实现 ViewModelStoreOwner、持有 ViewModelStore，挂 owner 要调 setViewTreeViewModelStoreOwner，
+    // 这三个符号都在 lifecycle-viewmodel 里；runtime-ktx / savedstate 都不带它（工程以前从没碰过 ViewModel），
+    // 第一次 CI 报了 8 处 Unresolved reference，就是漏了这个依赖。
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel:2.8.7'
     implementation 'androidx.savedstate:savedstate:1.2.1'
 }
