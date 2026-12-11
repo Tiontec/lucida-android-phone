@@ -1,4 +1,8 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
 android {
     namespace 'com.lucida.camera'
     compileSdk 34
@@ -6,10 +10,10 @@ android {
         applicationId 'com.lucida.rebuild.android'
         minSdk 24
         targetSdk 34
-        versionCode 300801
-        versionName '3.8.1'
+        versionCode 300900
+        versionName '3.9.0'
     }
-    buildFeatures { buildConfig true }
+    buildFeatures { buildConfig true; compose true }
     signingConfigs {
         // 固定签名：每次打出的包签名一致，可以直接覆盖安装
         lucida {
@@ -22,4 +26,31 @@ android {
         release { signingConfig signingConfigs.lucida; minifyEnabled false }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    kotlinOptions { jvmTarget = '1.8' }
+
+    // 3.9.0：相册放大页导航栏（UI 占位）用 Compose 写。宿主 Activity（DualCameraActivity）是原生 Activity，不是
+    // ComponentActivity，所以 ComposeView 需要的 Lifecycle / ViewModelStore / SavedStateRegistry 三个 owner 要自己提供，
+    // 见 ComposeHost.kt；这里只是声明依赖，不影响原有的 Java 代码和界面。
+    // packagingOptions：AndroidX 的几个库经常各自打包同名的 META-INF 许可证 / 版本文件，打包时会冲突；只排掉这几个
+    // 常见的重复文件（业内常用的标准写法），不整段排除 META-INF，避免误删某个库真正需要的资源。
+    packagingOptions {
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}', 'META-INF/*.kotlin_module', 'META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+    }
+}
+
+dependencies {
+    // Compose（只给相册放大页的导航栏用；其余界面仍是原生 Java）
+    // 用 2024.09.00（不是更新的版本）：明确和 compileSdk 34 兼容，避免更新的 BOM 要求 compileSdk 35
+    implementation platform('androidx.compose:compose-bom:2024.09.00')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    // ComposeView 需要这三个（替 ComponentActivity 手动提供，见 ComposeHost.kt）
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
+    implementation 'androidx.savedstate:savedstate:1.2.1'
 }

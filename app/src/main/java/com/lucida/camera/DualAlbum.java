@@ -303,15 +303,16 @@ final class DualAlbum extends FrameLayout {
         } };
         show[0].run();
         DualIcon back = new DualIcon(c, DualIcon.BACK);
-        back.setOnClickListener(new OnClickListener() { @Override public void onClick(View x) { removeView(v); viewing = false; } });
+        final Runnable[] closeOverlay = new Runnable[1];
+        back.setOnClickListener(new OnClickListener() { @Override public void onClick(View x) { closeOverlay[0].run(); } });
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(DualUi.dp(c, 40), DualUi.dp(c, 40), Gravity.TOP | Gravity.LEFT);
         bp.topMargin = DualUi.dp(c, 36); bp.leftMargin = DualUi.dp(c, 14);
         v.addView(back, bp);
-        TextView trash = DualUi.label(c, "删除", 15, Color.WHITE); trash.setGravity(Gravity.CENTER);
-        trash.setBackground(DualUi.round(0x66000000, 18, c)); trash.setPadding(DualUi.dp(c, 16), DualUi.dp(c, 8), DualUi.dp(c, 16), DualUi.dp(c, 8));
-        FrameLayout.LayoutParams tp2 = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT); tp2.topMargin = DualUi.dp(c, 38); tp2.rightMargin = DualUi.dp(c, 14);
-        v.addView(trash, tp2);
-        trash.setOnClickListener(new OnClickListener() { @Override public void onClick(View x) {
+
+        // 3.9.0：底部导航栏（Compose，占位版——编辑 / 调色盘 / 滤镜影调 / 关于 / 马赛克 / 水印这一版只做外观和点击反馈，
+        // 真正的功能留给后面的任务）。删除沿用原来的那一套逻辑，只是入口从原来右上角的文字按钮搬进了导航栏。
+        final Runnable[] doDelete = new Runnable[1];
+        doDelete[0] = new Runnable() { @Override public void run() {
             final DualLibrary.Entry e = list.get(cur[0]);
             ArrayList<DualLibrary.Entry> one = new ArrayList<DualLibrary.Entry>(); one.add(e);
             deleteEntries(one, new Runnable() { @Override public void run() {
@@ -321,7 +322,27 @@ final class DualAlbum extends FrameLayout {
                 if (list.isEmpty()) { removeView(v); viewing = false; return; }
                 cur[0] = Math.min(cur[0], list.size() - 1); show[0].run();
             } });
-        } });
+        } };
+        final AlbumActionListener navListener = new AlbumActionListener() {
+            @Override public void onAction(AlbumAction action) {
+                if (action == AlbumAction.DELETE) { doDelete[0].run(); return; }
+                String label = action == AlbumAction.EDIT ? "编辑" : action == AlbumAction.PALETTE ? "调色盘"
+                        : action == AlbumAction.FILTER ? "滤镜影调" : action == AlbumAction.ABOUT ? "关于"
+                        : action == AlbumAction.MOSAIC ? "马赛克" : "水印";
+                android.widget.Toast.makeText(c, label + "：即将推出", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        };
+        final AlbumNavHandle nav = AlbumNavHost.attach(c, v, true, navListener);
+        final float density = c.getResources().getDisplayMetrics().density;
+        v.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public android.view.WindowInsets onApplyWindowInsets(View x, android.view.WindowInsets in) {
+                nav.setBottomInsetPx(in.getSystemWindowInsetBottom(), density);
+                return in;
+            }
+        });
+        v.requestApplyInsets();
+        closeOverlay[0] = new Runnable() { @Override public void run() { nav.dispose(); removeView(v); viewing = false; } };
+
         viewing = true;
         addView(v, new FrameLayout.LayoutParams(-1, -1));
     }

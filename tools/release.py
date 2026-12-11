@@ -118,6 +118,10 @@ def check_static():
         run([sys.executable, "tools/java_undefined.py", "app/src/main/java/com/lucida/camera"], "java_undefined（调用的方法找不到）")
         if os.path.exists(os.path.join(ROOT, "tools", "java_shadow_xy.py")):
             run([sys.executable, "tools/java_shadow_xy.py", "app/src/main/java/com/lucida/camera"], "java_shadow_xy（对方版：撞名 + 遮蔽）")
+        if os.path.exists(os.path.join(ROOT, "tools", "kotlin_lint.py")):
+            import glob as _glob
+            if _glob.glob(os.path.join(ROOT, "app", "src", "main", "java", "com", "lucida", "camera", "*.kt")):
+                run([sys.executable, "tools/kotlin_lint.py", "app/src/main/java/com/lucida/camera"], "kotlin_lint（Kotlin 语法层面，不代表能编译）")
         if os.path.exists(os.path.join(ROOT, "tools", "stitch_selftest.py")):
             run([sys.executable, "tools/stitch_selftest.py"], "拼接引擎自测（需要 JDK，没有就跳过）")
     for rel in (".github/workflows/ios.yml" if IOS else ".github/workflows/android.yml",):

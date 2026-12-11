@@ -1508,6 +1508,10 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
 
     /** 实时版开屏（快速冷启动）：截图盖在上面，露出下面真实的拍摄界面 */
     private void playSplashWaveLive(final FrameLayout sp) {
+        if ("none".equals(WaveTransitionView.mode(this))) {   // 无：只有图标和文字，没有任何动效，直接开始拍摄
+            root.removeView(sp);
+            return;
+        }
         final int w = root.getWidth(), h = root.getHeight();
         if (w <= 0 || h <= 0) { sp.setVisibility(View.GONE); return; }
         // 1) 只截启动画面这一侧（静态内容，View.draw 就能画）。

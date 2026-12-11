@@ -18,9 +18,17 @@ final class ContentData {
         List<UpdateEntry> all = new ArrayList<UpdateEntry>();
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
-            it.add(new UpdateItem("波浪动效删掉了「无」", "只剩「快速冷启动」和「截图折射」；以前选过「无」的自动改成「快速冷启动」。"));
-            it.add(new UpdateItem("说明", "安卓的快速冷启动波浪本来就是真波浪（旧页面被波浪推走、下面是实时的新页面），这一版没有改它，苹果已经改成和它一样。"));
-            all.add(new UpdateEntry("3.8.1", "2026-12-08", "new", it));
+            it.add(new UpdateItem("相册放大页：新导航栏（框架，这一版是占位）。", "点开一张照片后，底部出现一条毛玻璃导航栏：编辑 / 调色盘 / 滤镜影调 / 关于 / 删除 / 更多，点「更多」弹出马赛克和水印。这一版这些按钮除了「删除」都只提示「即将推出」，真正的功能在后面的版本做。"));
+            it.add(new UpdateItem("安卓接入了 Kotlin 和 Jetpack Compose", "（这条导航栏是第一个用它写的界面），为后面的功能打基础；原有的全部功能和界面不受影响。"));
+            all.add(new UpdateEntry("3.9.0", "2026-12-10", "new", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("360° 全景查看器：视野范围放大很多。", "放大可以到 5°（原来最小 25°），缩小可以到 170°（原来最大 110°），能一眼看到更广的范围；默认视野仍是 75°。"));
+            it.add(new UpdateItem("宽视野下的画面更清晰", "视野很宽时，画面边缘原来会被过度模糊（细节层级按画面中心算的）；现在改成每个像素按自己的位置计算，边缘也是清楚的。"));
+            it.add(new UpdateItem("拖动更跟手", "手指拖动时画面会粘着手指走（原来视野一宽就越拖越慢）；视野超过 120° 后不再继续加快，免得转得太猛。默认视野下拖动比以前略快一点（约 17%）。"));
+            it.add(new UpdateItem("放大太多会糊", "全景图本身只有 4096 到 6144 像素宽，放到很近时会看到颗粒，这是图片分辨率的限制，不是 bug。"));
+            all.add(new UpdateEntry("3.8.1", "2026-12-08", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();

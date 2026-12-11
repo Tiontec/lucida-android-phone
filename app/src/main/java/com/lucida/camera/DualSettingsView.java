@@ -279,6 +279,11 @@ final class DualSettingsView extends FrameLayout {
     private void pushWave(SettingsPageView from, final SettingsPageView to, int w, int h, String cacheKey) {
         final float dens = getResources().getDisplayMetrics().density;
         String mode = WaveTransitionView.mode(getContext());
+        if ("none".equals(mode)) {                                    // 无：没有任何动效，直接切换
+            stack.add(to);
+            pages.addView(to, new FrameLayout.LayoutParams(-1, -1));
+            return;
+        }
         Bitmap settingsBm = shot(pages, w, h);                       // 现在看到的（设置）：作为波浪要带走的画面
         Bitmap revealedBm = "refract".equals(mode) ? revealShot(to, w, h, cacheKey) : null;   // 截图折射：新页截图
         stack.add(to);
@@ -307,6 +312,12 @@ final class DualSettingsView extends FrameLayout {
         final float dens = getResources().getDisplayMetrics().density;
         under.rebuild();                                             // 右侧的当前值要刷新
         String mode = WaveTransitionView.mode(getContext());
+        if ("none".equals(mode)) {                                    // 无：直接切换
+            stack.remove(top);
+            pages.removeView(top);
+            logPage = null;
+            return;
+        }
         Bitmap settingsBm = shotPage(under, w, h);                   // 要回到的（设置）：作为波浪收回后露出的画面
         Bitmap revealedBm = "refract".equals(mode) ? shot(pages, w, h) : null;   // 截图折射：现在看到的故障报告（截图）
         animating = true;

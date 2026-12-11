@@ -33,7 +33,8 @@ final class PanoGlView extends GLSurfaceView {
         void onNeedTexture();
     }
 
-    static final float FOV_DEFAULT = 75f, FOV_MIN = 25f, FOV_MAX = 110f;
+    /** 视野范围（度）：放大到 5°、缩小到 170°，默认 75°（3.8.1：原来是 25°~110°）。再小只会更糊；接近 180° 时投影会失效，所以不放更大 */
+    static final float FOV_DEFAULT = 75f, FOV_MIN = 5f, FOV_MAX = 170f;
     private static final double D2R = Math.PI / 180.0;
 
     private final Renderer renderer = new Renderer();
@@ -143,10 +144,11 @@ final class PanoGlView extends GLSurfaceView {
         pitch = Math.max(-lim, Math.min(lim, pitch));
     }
 
-    /** 拖动：手指往右拖 → 画面跟着往右走（视线往左转）；一屏高度 = 当前视野 */
+    /** 拖动：手指往右拖 → 画面跟着往右走（视线往左转）。画面中心附近「手指粘住内容」：1 像素 = 2·tan(视野/2)/屏高 弧度；
+     *  视野超过 120° 后不再加快（否则宽视野下转得太猛）。原来是「一屏高度 = 视野」，视野小时一样，视野大了会明显偏慢 */
     private void drag(float dx, float dy) {
         float h = Math.max(1f, getHeight());
-        float k = (float) (fov * D2R / h);
+        float k = (float) (2.0 * Math.tan(Math.toRadians(Math.min(fov, 120f)) / 2.0) / h);
         yaw -= dx * k; pitch += dy * k; clampPitch();
         vy = -dx * k * 60f; vp = dy * k * 60f;
         requestRender();
@@ -184,17 +186,24 @@ final class PanoGlView extends GLSurfaceView {
         private static final String FS = "#version 300 es\n"
                 + "precision highp float;\n"
                 + "in vec2 p; out vec4 o;\n"
-                + "uniform sampler2D t; uniform mat3 M; uniform vec2 S; uniform float L;\n"
+                + "uniform sampler2D t; uniform mat3 M; uniform vec2 S; uniform vec2 P; uniform float W;\n"
                 + "void main(){\n"
-                + "  vec3 d = normalize(vec3(p.x * S.x, p.y * S.y, -1.0));\n"
+                + "  float a = p.x * S.x, b = p.y * S.y;\n"
+                + "  vec3 d = normalize(vec3(a, b, -1.0));\n"
                 + "  vec3 w = M * d;\n"
                 + "  float lon = atan(w.x, -w.z);\n"
                 + "  float lat = asin(clamp(w.y, -1.0, 1.0));\n"
                 + "  vec2 uv = vec2(lon * 0.15915494 + 0.5, 0.5 - lat * 0.31830989);\n"
+                // 细节层级按「这个像素在球面上对应多大的角度」逐像素算（宽视野下边缘的像素比中心的小得多，用中心值会把边缘糊掉）：
+                // 切平面上 a、b 方向各走一个像素对应的角度 = sqrt(1+b²)/(1+a²+b²)·S.x·P.x 和 sqrt(1+a²)/(1+a²+b²)·S.y·P.y
+                + "  float n2 = 1.0 + a * a + b * b;\n"
+                + "  float gx = sqrt(1.0 + b * b) / n2 * S.x * P.x;\n"
+                + "  float gy = sqrt(1.0 + a * a) / n2 * S.y * P.y;\n"
+                + "  float L = max(0.0, log2(max(1e-6, W * max(gx, gy) * 0.15915494)));\n"
                 + "  o = vec4(textureLod(t, uv, L).rgb, 1.0);\n"
                 + "}\n";
 
-        private int prog, locA, locM, locS, locL, locT;
+        private int prog, locA, locM, locS, locP, locW, locT;
         volatile int tex;
         private int texW = 1;
         private int vpW = 1, vpH = 1;
@@ -213,7 +222,7 @@ final class PanoGlView extends GLSurfaceView {
                 if (ok[0] == 0) throw new RuntimeException(GLES30.glGetProgramInfoLog(prog));
                 locA = GLES30.glGetAttribLocation(prog, "a");
                 locM = GLES30.glGetUniformLocation(prog, "M"); locS = GLES30.glGetUniformLocation(prog, "S");
-                locL = GLES30.glGetUniformLocation(prog, "L"); locT = GLES30.glGetUniformLocation(prog, "t");
+                locP = GLES30.glGetUniformLocation(prog, "P"); locW = GLES30.glGetUniformLocation(prog, "W"); locT = GLES30.glGetUniformLocation(prog, "t");
             } catch (RuntimeException e) {
                 fail("显示全景用的着色器编译失败：" + e.getMessage());
                 prog = 0; return;
@@ -245,12 +254,11 @@ final class PanoGlView extends GLSurfaceView {
             for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
             m[0] = r[0]; m[1] = r[3]; m[2] = r[6]; m[3] = r[1]; m[4] = r[4]; m[5] = r[7]; m[6] = r[2]; m[7] = r[5]; m[8] = r[8];
             float ty = (float) Math.tan(fv * D2R / 2.0), tx = ty * vpW / (float) vpH;
-            float pix = 2f * ty / vpH;
-            float lod = (float) Math.max(0.0, Math.log(Math.max(1e-6, texW * (double) pix / (2.0 * Math.PI))) / Math.log(2.0));
             GLES30.glUseProgram(prog);
             GLES30.glUniformMatrix3fv(locM, 1, false, m, 0);
             GLES30.glUniform2f(locS, tx, ty);
-            GLES30.glUniform1f(locL, lod);
+            GLES30.glUniform2f(locP, 2f / vpW, 2f / vpH);                // 一个屏幕像素在 −1..1 的画面坐标里有多大
+            GLES30.glUniform1f(locW, (float) texW);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex);
             GLES30.glUniform1i(locT, 0);
