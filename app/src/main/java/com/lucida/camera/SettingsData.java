@@ -14,8 +14,7 @@ final class SettingsData {
             {
                 List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
                 opts.add(new SettingsRegistry.Option("frosted", "毛玻璃", "半透明深色 + 高光描边", "毛玻璃", false));
-                opts.add(new SettingsRegistry.Option("solid", "固态玻璃", "上一版的液态玻璃：取景画面按透镜折弯（原样保留）", "固态玻璃", false));
-                opts.add(new SettingsRegistry.Option("liquid2", "液态玻璃", "新：SDF 圆角折射 + 边缘高光（安卓 13 及以上；低版本自动用固态玻璃）", "液态玻璃", false));
+                opts.add(new SettingsRegistry.Option("liquid", "液态玻璃", "取景画面透过玻璃折射 + 边缘高光 + 细边（安卓 13 及以上用着色器折射，低版本自动用透镜折弯，观感接近）", "液态玻璃", false));
                 opts.add(new SettingsRegistry.Option("plain", "默认面板", "关掉玻璃和模糊，取景和设置都用普通的深色样式（默认）", "默认面板", false));
                 List<String> notes = new ArrayList<String>();
                 items.add(new SettingsRegistry.Item("glassStyle", "界面风格", "", SettingsRegistry.T_RADIO, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "plain", opts, notes, "", true, false, "drop", 0, 0));
@@ -27,18 +26,7 @@ final class SettingsData {
             {
                 List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
                 List<String> notes = new ArrayList<String>();
-                items.add(new SettingsRegistry.Item("splash", "启动动画", "打开 App 时先显示图标和澄影文字，再用波浪过渡到拍摄界面。关闭时快速打开", SettingsRegistry.T_SWITCH, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "0", opts, notes, "", false, false, "sparkles", 0, 0));
-            }
-            groups.add(new SettingsRegistry.Group("", "", items));
-        }
-        {
-            List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
-            {
-                List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
-                opts.add(new SettingsRegistry.Option("soft", "微模糊", "微微模糊加折射（默认）", "微模糊", false));
-                opts.add(new SettingsRegistry.Option("clear", "无模糊", "只有折射，没有模糊", "无模糊", false));
-                List<String> notes = new ArrayList<String>();
-                items.add(new SettingsRegistry.Item("waveBlur", "波浪动效", "所有波浪动画（开屏、设置与故障报告之间）是否带微模糊。默认微模糊", SettingsRegistry.T_RADIO, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "soft", opts, notes, "", false, false, "waveform", 0, 0));
+                items.add(new SettingsRegistry.Item("waveEntry", "波浪动画", "开屏波浪动画和应用内其他波浪动画", SettingsRegistry.T_LINK, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "", opts, notes, "col:wave", false, false, "waveform", 0, 0));
             }
             groups.add(new SettingsRegistry.Group("", "", items));
         }
@@ -90,6 +78,51 @@ final class SettingsData {
             groups.add(new SettingsRegistry.Group("", "", items));
         }
         return new SettingsRegistry.Collection("appearance", "界面与外观", SettingsRegistry.K_PAGE, "皮肤 · 面板 · 大小 · 字体", "界面风格和面板样式现在可以用；皮肤、大小和字体的设置还在适配中。", "paintbrush", groups);
+    }
+
+    static SettingsRegistry.Collection build_wave() {
+        List<SettingsRegistry.Group> groups = new ArrayList<SettingsRegistry.Group>();
+        {
+            List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
+            {
+                List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
+                List<String> notes = new ArrayList<String>();
+                items.add(new SettingsRegistry.Item("splash", "开屏波浪动画", "打开 App 时先显示图标和澄影文字，再用波浪过渡到拍摄界面。关闭时快速打开", SettingsRegistry.T_SWITCH, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "0", opts, notes, "", false, false, "sparkles", 0, 0));
+            }
+            groups.add(new SettingsRegistry.Group("开屏", "", items));
+        }
+        {
+            List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
+            {
+                List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
+                opts.add(new SettingsRegistry.Option("soft", "快速冷启动", "波浪推走旧页面，下面是实时的新页面，边播边能点（默认）", "快速冷启动", false));
+                opts.add(new SettingsRegistry.Option("clear", "截图折射", "截图抓取页面，做折射效果（静态）", "截图折射", false));
+                List<String> notes = new ArrayList<String>();
+                items.add(new SettingsRegistry.Item("waveBlur", "开屏波浪动画选择", "开屏的波浪用哪种效果。快速冷启动（默认）/ 截图折射", SettingsRegistry.T_RADIO, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "soft", opts, notes, "", false, false, "waveform", 0, 0));
+            }
+            groups.add(new SettingsRegistry.Group("", "", items));
+        }
+        {
+            List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
+            {
+                List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
+                List<String> notes = new ArrayList<String>();
+                items.add(new SettingsRegistry.Item("otherWave", "其他波浪动画", "除开屏外，应用内其他全部的波浪动画：设置页 → 故障日记、设置页 → 关于页（返回同理），以及其他地方。关闭后直接切换页面，不播波浪", SettingsRegistry.T_SWITCH, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "1", opts, notes, "", false, false, "sparkles", 0, 0));
+            }
+            groups.add(new SettingsRegistry.Group("其他", "", items));
+        }
+        {
+            List<SettingsRegistry.Item> items = new ArrayList<SettingsRegistry.Item>();
+            {
+                List<SettingsRegistry.Option> opts = new ArrayList<SettingsRegistry.Option>();
+                opts.add(new SettingsRegistry.Option("soft", "快速冷启动", "波浪推走旧页面，下面是实时的新页面，边播边能点（默认）", "快速冷启动", false));
+                opts.add(new SettingsRegistry.Option("clear", "折射", "截图抓取页面，做折射效果（静态）", "折射", false));
+                List<String> notes = new ArrayList<String>();
+                items.add(new SettingsRegistry.Item("otherWaveBlur", "其他波浪动画选择", "其他波浪动画用哪种效果。快速冷启动（默认）/ 折射；和开屏的选择互不影响", SettingsRegistry.T_RADIO, SettingsRegistry.SC_BOTH, SettingsRegistry.S_LIVE, "soft", opts, notes, "", false, false, "waveform", 0, 0));
+            }
+            groups.add(new SettingsRegistry.Group("", "", items));
+        }
+        return new SettingsRegistry.Collection("wave", "波浪动画", SettingsRegistry.K_PAGE, "开屏 · 其他", "波浪动画分两类：开屏（打开 App 时）和其他（应用内切换页面时）。两类可以分别开关、分别选效果。", "waveform", groups);
     }
 
     static SettingsRegistry.Collection build_shoot() {
@@ -462,6 +495,7 @@ final class SettingsData {
     static List<SettingsRegistry.Collection> buildAll() {
         List<SettingsRegistry.Collection> all = new ArrayList<SettingsRegistry.Collection>();
         all.add(build_appearance());
+        all.add(build_wave());
         all.add(build_shoot());
         all.add(build_photo());
         all.add(build_palette());

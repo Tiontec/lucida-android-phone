@@ -20,7 +20,12 @@ import java.util.ArrayList;
 import java.util.WeakHashMap;
 
 /**
- * 液态玻璃（自绘折射版）。
+ * 液态玻璃（融合版，3.3.0）。
+ * 融合前有两种：固态玻璃（下面的 mesh 透镜折弯，所有系统都能用）和液态玻璃（GlassSdf 的着色器折射，安卓 13 及以上）。
+ * 融合后只有一种「液态玻璃」：能用着色器就用它的折射 + 边缘高光（液态的折射与高光），再叠上固态的颜色（饱和度略提 + 一层很淡的白）
+ * 和一圈细边；系统低于 13 或着色器出错时，用下面的 mesh 透镜折弯，颜色和细边完全一样，所以观感接近。
+ * 调参：下面 SAT / FILL / RIM_* 四个常量，改完重新编译即可。
+ *
  * 做法：每约 100 毫秒用 PixelCopy 把取景画面（SurfaceView）缩成一张小图；每个「小玻璃控件」从里面裁出自己背后的那一块，
  * 画的时候用 drawBitmapMesh 把这一块按「玻璃透镜」的规律扭一下——中间略放大，越靠边缘越被挤压，
  * 就像透过一块厚玻璃看背后的画面；再叠一层很淡的白 + 左上亮右下次亮的高光描边。
@@ -33,6 +38,12 @@ final class GlassRefract {
     private static final int BMP_W = 360;
     private static final long PERIOD_MS = 100;
 
+    /** 固态玻璃的「颜色」：饱和度（1 = 不变）、一层很淡的白（ARGB） */
+    static final float SAT = 1.2f;
+    static final int FILL = 0x14FFFFFF;
+    /** 细边：线宽（dp）；着色器折射自带边缘高光，细边再叠一圈时把它的透明度乘以 RIM_ALPHA_SDF，避免两层高光叠得太亮 */
+    static final float RIM_WIDTH_DP = 1.1f, RIM_ALPHA_SDF = 0.75f;
+
     private SurfaceView sv;
     private Bitmap bmp;
     private boolean copying, ticking;
@@ -44,6 +55,7 @@ final class GlassRefract {
     private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG), rimP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path clip = new Path();
     private final RectF rf = new RectF();
+    private ColorMatrixColorFilter satFilter;
 
     private static final class Slot { Bitmap crop; int w, h; float[] verts; int mw, mh; Bitmap pad; float ml, mt, innerW, innerH; }
 
@@ -70,10 +82,50 @@ final class GlassRefract {
                 @Override public void onPixelCopyFinished(int result) {
                     copying = false;
                     if (result != PixelCopy.SUCCESS) { return; }
+                    bmpGen++;
+                    invalidatePanels();
                     recropAll();
                 }
             }, ui);
         } catch (Throwable t) { copying = false; }
+    }
+
+    // ---- 大面板（多功能面板）用：取景画面的实时模糊底 ----
+    private int bmpGen;                                   // 每来一帧新的取景小图 +1
+    private final ArrayList<java.lang.ref.WeakReference<View>> panelHosts = new ArrayList<java.lang.ref.WeakReference<View>>();
+
+    /** 登记一个大面板：取景小图每来一帧就让它重画（只登记一次）。 */
+    void watchPanel(View v) {
+        for (java.lang.ref.WeakReference<View> r : panelHosts) if (r.get() == v) { panelTouch(); return; }
+        panelHosts.add(new java.lang.ref.WeakReference<View>(v));
+        panelTouch();
+    }
+    void unwatchPanel(View v) {
+        for (int i = panelHosts.size() - 1; i >= 0; i--) { View x = panelHosts.get(i).get(); if (x == null || x == v) panelHosts.remove(i); }
+    }
+    /** 面板重画时调用：让取景小图的采集保持运行，返回当前是第几帧（面板据此决定要不要重新模糊）。 */
+    int panelTouch() {
+        lastDraw = System.currentTimeMillis();
+        if (!ticking && sv != null) { ticking = true; ui.postDelayed(tick, 0); }
+        return bmpGen;
+    }
+    private void invalidatePanels() {
+        for (int i = panelHosts.size() - 1; i >= 0; i--) {
+            View x = panelHosts.get(i).get();
+            if (x == null) panelHosts.remove(i); else if (x.isShown()) x.invalidate();
+        }
+    }
+    /**
+     * 把「面板背后的取景画面」画进 c（一张小位图的画布）：画布 (0,0)-(dw,dh) 对应屏幕上的矩形 (sx,sy,rw,rh)。
+     * 取景小图只覆盖取景区，其余部分由调用方先填好底色。没有取景画面返回 false。
+     */
+    boolean drawBehind(Canvas c, float sx, float sy, float rw, float rh, float dw, float dh) {
+        if (sv == null || bmp == null || rw <= 0 || rh <= 0) return false;
+        sv.getLocationOnScreen(svLoc);
+        float kx = dw / rw, ky = dh / rh;
+        rf.set((svLoc[0] - sx) * kx, (svLoc[1] - sy) * ky, (svLoc[0] + sv.getWidth() - sx) * kx, (svLoc[1] + sv.getHeight() - sy) * ky);
+        c.drawBitmap(bmp, null, rf, meshP);
+        return true;
     }
 
     /** 新的取景小图到了：每个控件重新裁自己的那一块 */
@@ -123,24 +175,37 @@ final class GlassRefract {
             sl.mw = mw; sl.mh = mh; sl.w = Math.round(w); sl.h = Math.round(h);
             sl.verts = lensMesh(w, h, mw, mh);
         }
-        // 新的液态玻璃（AGSL）：只在选了「液态玻璃」且系统 13 及以上时用；否则走下面的固态玻璃
-        if ("liquid2".equals(DualUi.glassStyle) && GlassSdf.supported() && sl.pad != null) {
-            if (GlassSdf.draw(c, sl.pad, sl.ml, sl.mt, sl.innerW, sl.innerH, w, h, r, host.getResources().getDisplayMetrics().density)) return true;
-        }
+        float dens = host.getResources().getDisplayMetrics().density;
+        if (satFilter == null) { ColorMatrix cm = new ColorMatrix(); cm.setSaturation(SAT); satFilter = new ColorMatrixColorFilter(cm); }
         rf.set(0, 0, w, h);
+        // ① 能用着色器折射（安卓 13+）：折射 + 边缘高光来自着色器，颜色（饱和度）一起带上
+        if (GlassSdf.supported() && sl.pad != null
+                && GlassSdf.draw(c, sl.pad, sl.ml, sl.mt, sl.innerW, sl.innerH, w, h, r, dens, satFilter)) {
+            fillP.setStyle(Paint.Style.FILL); fillP.setColor(FILL); c.drawRoundRect(rf, r, r, fillP);
+            drawRim(c, w, h, r, dens, RIM_ALPHA_SDF);
+            return true;
+        }
+        // ② 否则用透镜折弯（mesh）：折射靠网格，颜色和细边与上面完全一样
         clip.reset(); clip.addRoundRect(rf, r, r, Path.Direction.CW);
         c.save(); c.clipPath(clip);
-        if (meshP.getColorFilter() == null) { ColorMatrix cm = new ColorMatrix(); cm.setSaturation(1.2f); meshP.setColorFilter(new ColorMatrixColorFilter(cm)); }
+        meshP.setColorFilter(satFilter);
         // drawBitmapMesh 把整张小图均匀铺在网格上，网格顶点就是「透镜」后的位置
         c.drawBitmapMesh(crop, mw, mh, sl.verts, 0, null, 0, meshP);
-        fillP.setStyle(Paint.Style.FILL); fillP.setColor(0x14FFFFFF); c.drawRoundRect(rf, r, r, fillP);
+        fillP.setStyle(Paint.Style.FILL); fillP.setColor(FILL); c.drawRoundRect(rf, r, r, fillP);
         c.restore();
-        float sw = Math.max(1f, host.getResources().getDisplayMetrics().density * 1.1f);
-        rimP.setStyle(Paint.Style.STROKE); rimP.setStrokeWidth(sw);
-        rimP.setShader(new LinearGradient(0, 0, w, h, new int[]{0xDDFFFFFF, 0x1AFFFFFF, 0x00FFFFFF, 0x66FFFFFF}, new float[]{0f, 0.32f, 0.62f, 1f}, Shader.TileMode.CLAMP));
-        rf.inset(sw / 2, sw / 2); c.drawRoundRect(rf, Math.max(0, r - sw / 2), Math.max(0, r - sw / 2), rimP);
-        rimP.setShader(null);
+        drawRim(c, w, h, r, dens, 1f);
         return true;
+    }
+
+    /** 一圈细边：左上亮、右下次亮、中间几乎透明（alphaMul 用来压低透明度） */
+    private void drawRim(Canvas c, float w, float h, float r, float density, float alphaMul) {
+        float sw = Math.max(1f, density * RIM_WIDTH_DP);
+        int a1 = Math.round(0xDD * alphaMul), a2 = Math.round(0x1A * alphaMul), a4 = Math.round(0x66 * alphaMul);
+        rimP.setStyle(Paint.Style.STROKE); rimP.setStrokeWidth(sw);
+        rimP.setShader(new LinearGradient(0, 0, w, h, new int[]{(a1 << 24) | 0xFFFFFF, (a2 << 24) | 0xFFFFFF, 0x00FFFFFF, (a4 << 24) | 0xFFFFFF}, new float[]{0f, 0.32f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+        rf.set(0, 0, w, h); rf.inset(sw / 2, sw / 2);
+        c.drawRoundRect(rf, Math.max(0, r - sw / 2), Math.max(0, r - sw / 2), rimP);
+        rimP.setShader(null);
     }
 
     /**

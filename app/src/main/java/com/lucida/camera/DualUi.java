@@ -16,7 +16,7 @@ final class DualUi {
     static int YELLOW = 0xFFFFD60A;     // 强调色：原中版黄色；大肥鱼蓝色（皮肤切换时由 SettingsStore 更新）
     /** 毛玻璃界面（半透明 + 高光描边）；安卓没有系统液态玻璃，这是用绘制模拟的 */
     static boolean glass = false;
-    /** 玻璃样式（设置 → 界面风格，安卓）：frosted = 毛玻璃；solid = 固态玻璃（上一版的液态玻璃：取景画面 mesh 折弯）；liquid2 = 液态玻璃（新：SDF 折射，AGSL，安卓 13 及以上）；plain = 默认面板 */
+    /** 玻璃样式（设置 → 界面风格，安卓）：frosted = 毛玻璃；liquid = 液态玻璃（3.3.0 起固态与液态融合：折射 + 高光 + 固态的颜色 + 细边，见 GlassRefract）；plain = 默认面板。旧存档里的 solid / liquid2 由 SettingsStore.normGlass 统一成 liquid */
     static String glassStyle = "plain";
     /** 设置里「面板样式」是不是默认（玻璃）；选了黑色 / 白色纯色时相机界面的玻璃改成深色纯色 */
     static boolean panelGlass = true;
@@ -110,7 +110,7 @@ final class DualUi {
         if (sub != null) left.addView(label(c, sub, 12, 0x80FFFFFF));
         row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
         DualSwitch sw = new DualSwitch(c, on, new DualSwitch.Cb() { @Override public void on(boolean v) { cb.on(v); } });
-        row.addView(sw, new LinearLayout.LayoutParams(dp(c, 50), dp(c, 28)));
+        row.addView(DualSwitch.box(c, sw), new LinearLayout.LayoutParams(dp(c, 50), dp(c, 28)));
         return row;
     }
 

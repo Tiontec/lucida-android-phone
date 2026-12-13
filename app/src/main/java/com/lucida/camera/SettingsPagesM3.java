@@ -138,8 +138,7 @@ final class SettingsPagesM3 {
         LinearLayout c1 = SettingsUi.card(c);
         DualSwitch sw = new DualSwitch(c, AppLog.enabled(), new DualSwitch.Cb() {
             @Override public void on(boolean v) { AppLog.setEnabled(v); } });
-        FrameLayout swBox = new FrameLayout(c);
-        swBox.addView(sw, new FrameLayout.LayoutParams(dp(c, 50), dp(c, 28)));
+        FrameLayout swBox = DualSwitch.box(c, sw);
         SettingsUi.addRow(c1, SettingsUi.row(c, "记录日志", "关闭后不再记录新的日志；已经记下的保留", null, swBox, null));
         p.put(c1, 0);
 
@@ -223,7 +222,7 @@ final class SettingsPagesM3 {
         }
 
         // 5 级别
-        LinearLayout seg = DualUi.seg(c, new String[]{"全部", "警告及以上", "错误"}, p.logFilter, new DualUi.IntCb() {
+        DualSegmented seg = new DualSegmented(c, new String[]{"全部", "警告及以上", "错误"}, p.logFilter, new DualSegmented.Cb() {
             @Override public void on(int i) { p.logFilter = i; p.refreshPage(); } });
         LinearLayout c5 = SettingsUi.card(c);
         SettingsUi.addRow(c5, SettingsUi.controlRow(c, "级别", "", null, seg));

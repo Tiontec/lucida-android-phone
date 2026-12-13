@@ -82,6 +82,9 @@ final class SettingsRegistry {
         return index;
     }
 
+    /** 不在设置主页单独出现的集合（只能从别的页面点进去） */
+    static final java.util.Set<String> HIDDEN_ON_HOME = new java.util.HashSet<String>(java.util.Arrays.asList("wave"));
+
     static Item item(String id) { return index().get(id); }
 
     static Collection collection(String id) {

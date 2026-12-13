@@ -45,6 +45,8 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
         private void finish() {
             if (onDone == null || doneFired) return;
             doneFired = true;
+            if (pageOld != null && !pageOld.isRecycled()) pageOld.recycle();      // 播完了，位图不再需要
+            if (pageNew != null && !pageNew.isRecycled()) pageNew.recycle();
             new android.os.Handler(android.os.Looper.getMainLooper()).post(onDone);
         }
         private volatile boolean waveActive = false;
@@ -304,7 +306,7 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
         private void buildTextures() {
             for (int i = 0; i < 2; i++) {
                 Bitmap bm = (i == 0) ? pageOld : pageNew;
-                if (bm == null) {
+                if (bm == null || bm.isRecycled()) {      // 位图已回收（例如切后台后 GL 上下文重建）：用透明贴图顶位，不能再读它，否则闪退
                     // 实时版：revealed 一侧用 1×1 全透明贴图顶位，扫过的区域什么都不画，透出真实界面
                     texSharp[i] = newTex(1, 1);
                     ByteBuffer zb = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder());
@@ -317,7 +319,7 @@ final class WaveRenderer implements GLSurfaceView.Renderer {
                     bm.copyPixelsToBuffer(pb);
                     pb.position(0);
                     GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, bm.getWidth(), bm.getHeight(), 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pb);
-                    bm.recycle();
+                    // 不在这里回收：GL 上下文丢失重建时还要再传一次；播完后在 finish() 里统一回收
                 }
                 texNear[i] = newTex(bw, bh);
                 fboNear[i] = newFbo(texNear[i]);

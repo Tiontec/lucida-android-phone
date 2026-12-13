@@ -46,13 +46,11 @@ C.append(coll("appearance", "界面与外观", "page", summary="皮肤 · 面板
     group([item("glassStyle", "界面风格", "radio", default="plain", inline=True, icon="drop", options=[
         opt("frosted", "毛玻璃", "半透明深色 + 高光描边", short="毛玻璃"),
         opt("liquid", "液态玻璃", "iOS 26 及以上用系统原生液态玻璃；低版本自动用普通毛玻璃", short="液态玻璃", plat="ios"),
-        opt("solid", "固态玻璃", "上一版的液态玻璃：取景画面按透镜折弯（原样保留）", short="固态玻璃", plat="android"),
-        opt("liquid2", "液态玻璃", "新：SDF 圆角折射 + 边缘高光（安卓 13 及以上；低版本自动用固态玻璃）", short="液态玻璃", plat="android"),
+        opt("liquid", "液态玻璃", "取景画面透过玻璃折射 + 边缘高光 + 细边（安卓 13 及以上用着色器折射，低版本自动用透镜折弯，观感接近）", short="液态玻璃", plat="android"),
         opt("plain", "默认面板", "关掉玻璃和模糊，取景和设置都用普通的深色样式（默认）", short="默认面板")],
         foot=PV("选毛玻璃 / 液态玻璃即开启玻璃效果；选默认面板就是关掉玻璃和模糊。", "选毛玻璃 / 液态玻璃即开启玻璃效果；选默认面板就是关掉玻璃和模糊。"))],
         head="界面风格"),
-    group([item("splash", "启动动画", "switch", default="0", icon="sparkles", sub="打开 App 时先显示图标和澄影文字，再用波浪过渡到拍摄界面。关闭时快速打开")]),
-    group([item("waveBlur", "波浪动效", "radio", default="soft", icon="waveform", sub="所有波浪动画（开屏、设置与故障报告之间）是否带微模糊。默认微模糊", options=[opt("soft", "微模糊", "微微模糊加折射（默认）"), opt("clear", "无模糊", "只有折射，没有模糊")])]),
+    group([item("waveEntry", "波浪动画", "link", dest="col:wave", icon="waveform", sub="开屏波浪动画和应用内其他波浪动画")]),
     group([item("skin", "外观 / 皮肤", "radio", default="mid", icon="paintbrush", options=[
         opt("mid", "原中版", "默认皮肤"),
         opt("fish", "大肥鱼", "带角色的皮肤")])], head="皮肤"),
@@ -73,6 +71,15 @@ C.append(coll("appearance", "界面与外观", "page", summary="皮肤 · 面板
         opt("17", "iPhone 17 Pro", "标准灵动岛", short="iPhone 17 Pro"),
         opt("18", "iPhone 18 Pro", "更小的灵动岛（宽度缩小约 25%）", short="iPhone 18 Pro")],
         notes=["用于调整相机界面顶部灵动岛（含录制计时）的外观，选中后立即生效。"])], head="灵动岛"),
+]))
+
+# 2b. 波浪动画（从「界面与外观」点进来；不在设置主页单独出现，见 SettingsRegistry.hiddenOnHome）
+C.append(coll("wave", "波浪动画", "page", summary="开屏 · 其他", icon="waveform",
+  intro="波浪动画分两类：开屏（打开 App 时）和其他（应用内切换页面时）。两类可以分别开关、分别选效果。", groups=[
+    group([item("splash", "开屏波浪动画", "switch", default="0", icon="sparkles", sub="打开 App 时先显示图标和澄影文字，再用波浪过渡到拍摄界面。关闭时快速打开")], head="开屏"),
+    group([item("waveBlur", "开屏波浪动画选择", "radio", default="soft", icon="waveform", sub="开屏的波浪用哪种效果。快速冷启动（默认）/ 截图折射", options=[opt("soft", "快速冷启动", "波浪推走旧页面，下面是实时的新页面，边播边能点（默认）"), opt("clear", "截图折射", "截图抓取页面，做折射效果（静态）")])]),
+    group([item("otherWave", "其他波浪动画", "switch", default="1", icon="sparkles", sub="除开屏外，应用内其他全部的波浪动画：设置页 → 故障日记、设置页 → 关于页（返回同理），以及其他地方。关闭后直接切换页面，不播波浪")], head="其他"),
+    group([item("otherWaveBlur", "其他波浪动画选择", "radio", default="soft", icon="waveform", sub="其他波浪动画用哪种效果。快速冷启动（默认）/ 折射；和开屏的选择互不影响", options=[opt("soft", "快速冷启动", "波浪推走旧页面，下面是实时的新页面，边播边能点（默认）"), opt("clear", "折射", "截图抓取页面，做折射效果（静态）")])]),
 ]))
 
 # 2b. 取景与拍摄（A 在 1.3.0–1.5.0 新做的功能：画幅 / 闪光灯 / 倒计时 / 网格线 / 水平仪；都已 live）

@@ -32,6 +32,8 @@ final class PanelTheme {
     static int sub(Context c) { return isLight(c) ? 0x99141414 : 0x80FFFFFF; }
     static int note(Context c) { return isLight(c) ? 0x80141414 : 0x73FFFFFF; }
     static int value(Context c) { return isLight(c) ? 0x8C141414 : 0x8CFFFFFF; }
+    /** 右箭头的颜色（和苹果一致：深色面板白 50%，白色面板深色 35%） */
+    static int chevron(Context c) { return isLight(c) ? 0x59141414 : 0x80FFFFFF; }
     static int divider(Context c) { return isLight(c) ? 0x1A000000 : 0x1AFFFFFF; }
     static int hover(Context c) { return isLight(c) ? 0x0D000000 : 0x14FFFFFF; }
     /** 危险操作（清空日志）和错误级别的红色 */

@@ -18,21 +18,138 @@ final class ContentData {
         List<UpdateEntry> all = new ArrayList<UpdateEntry>();
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("设置里新增「波浪动画」", "设置 → 界面与外观 → 波浪动画。里面有：开屏波浪动画（开关）、开屏波浪动画选择（快速冷启动 / 截图折射）、其他波浪动画（开关）、其他波浪动画选择（快速冷启动 / 折射）。「其他波浪动画」管除开屏外应用内所有的波浪（设置页 ↔ 故障日记、设置页 ↔ 关于页，以及其他）；关掉就直接切换页面。两类可以分别选效果。"));
+            it.add(new UpdateItem("主界面「视频 / 照片」改成液态玻璃胶囊滑块（和苹果、iPhone 相机同款）", "没有底板，一枚玻璃胶囊盖在选中的字上，胶囊里的字略放大像透镜；点一下切换，也可以左右拖动（拖动时微微拉长），松手吸附；录像中不能切换，胶囊弹回。"));
+            it.add(new UpdateItem("液态玻璃主题下的设置界面按苹果截图量出的数值重做", "卡片是匀净的 #202020、只有上边缘一条细高光；分段选择器轨道 #3E3E3E、滑块 #545454 加上边缘细高光。以前安卓卡片是 28% 白的渐变加 45% 白的粗描边，整体亮了一倍多。"));
+            it.add(new UpdateItem("多功能面板闪退排查与加固", "面板打开路径上所有新代码加了保护，出错时退回普通样式并把完整原因记进故障日记，不再带崩 App。"));
+            it.add(new UpdateItem("故障日记加强", "新增「上次运行」分析（系统记录的上一次进程退出原因：Java 崩溃 / 原生崩溃 / 卡死 / 被杀 / 内存不足，原生崩溃和卡死还提取 trace 里的线程、库、函数名）、关键步骤标记（同步写盘，进程死了也留得下）、一次性诊断信息（设备 / 系统 / 内存 / 玻璃和波浪设置）、面板打开的每一步记录。"));
+            all.add(new UpdateEntry("3.10.0", "2026-12-10", "new", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("360° 全景查看器：视野范围放大很多。", "放大可以到 5°（原来最小 25°），缩小可以到 170°（原来最大 110°），能一眼看到更广的范围；默认视野仍是 75°。"));
+            it.add(new UpdateItem("宽视野下的画面更清晰", "视野很宽时，画面边缘原来会被过度模糊（细节层级按画面中心算的）；现在改成每个像素按自己的位置计算，边缘也是清楚的。"));
+            it.add(new UpdateItem("拖动更跟手", "手指拖动时画面会粘着手指走（原来视野一宽就越拖越慢）；视野超过 120° 后不再继续加快，免得转得太猛。默认视野下拖动比以前略快一点（约 17%）。"));
+            it.add(new UpdateItem("放大太多会糊", "全景图本身只有 4096 到 6144 像素宽，放到很近时会看到颗粒，这是图片分辨率的限制，不是 bug。"));
+            it.add(new UpdateItem("多功能面板改成液态玻璃（和苹果一样）", "背后的取景画面实时模糊，颜色略提高饱和度；液态玻璃样式下面板边缘一圈带轻微折射，毛玻璃样式只有模糊；取景画面还没出来时退回半透明深色。"));
+            it.add(new UpdateItem("顶栏图标「拉扯」拉得更远", "按住顶栏图标往下拉，现在能拉出约半个按钮宽以上（橡皮筋式，越拉越吃力），可以盖到取景框上；以前最多位移约 8dp，只能蹭到边缘。"));
+            it.add(new UpdateItem("设置界面和苹果再对齐", "控件行里标题和说明的间距、分割线占位、单选页说明的间距、每组末尾和主页分组的间距、页面标题字重，全部按苹果的数值改。"));
+            it.add(new UpdateItem("全部保留", "快速冷启动（实时波浪）/ 截图折射、360° 全景拍摄与拼接、缩放展开、调色盘滑动、滤镜影调。"));
+            all.add(new UpdateEntry("3.9.0", "2026-12-09", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("波浪动效删掉了「无」", "只剩「快速冷启动」和「截图折射」；以前选过「无」的自动改成「快速冷启动」。"));
+            it.add(new UpdateItem("说明", "安卓的快速冷启动波浪本来就是真波浪（旧页面被波浪推走、下面是实时的新页面），这一版没有改它，苹果已经改成和它一样。"));
+            all.add(new UpdateEntry("3.8.1", "2026-12-08", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("360° 全景可以拍了（水平一圈）", "在「360° 全景」页点「拍摄全景」进入拍摄。手机竖直握稳，对准起点点快门拍第一张，然后原地慢慢转一圈：屏幕上有 12 个圆圈（每 30° 一个），对准一个并稳住约半秒，会自动拍下；拍满 12 张自动拼接，也可以随时点「完成」。"));
+            it.add(new UpdateItem("用陀螺仪引导、自动拍摄", "提示会告诉你「向右转 / 向左转 多少度」；转得太快不会拍；拍第一张时会锁定曝光和白平衡，后面每张一致。可以「撤销」上一张。"));
+            it.add(new UpdateItem("拼接在手机上完成", "按每张照片的朝向和相机视角投影到全景图上，接缝处平滑融合，自动匹配曝光和白平衡，没拍到的地方用周围的颜色填上。拼好后自动保存并打开查看。"));
+            it.add(new UpdateItem("修复一处导致打包失败的内部问题", "360° 全景页里有一个方法的名字和系统的方法重名，已改名，界面和功能没有变化。"));
+            it.add(new UpdateItem("全部保留", "多功能面板缩放展开、调色盘滑动、滤镜影调、开屏截图折射 / 快速冷启动 / 无、设置进故障日记和关于的波浪。"));
+            all.add(new UpdateEntry("3.8.0", "2026-12-07", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("与苹果同步版本", "本版安卓端没有代码改动，只是和苹果一起升到 3.7.2。"));
+            all.add(new UpdateEntry("3.7.2", "2026-12-07", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("安卓编译修正", "开屏调度方法在合并时被误删，补回；「截图折射」开屏重新接上，不再是没人调用的孤儿代码。"));
+            all.add(new UpdateEntry("3.7.1", "2026-12-06", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("开屏动画", "「截图折射」会等相机画面真的出来（不是黑的）再截图，叠上按钮和变焦条后开始波浪；「快速冷启动」直接露出真实界面；「无」直接开始拍摄。"));
+            it.add(new UpdateItem("变焦", "有长焦镜头就优先切到长焦，没有就用数码放大，一直到 100×；硬件以内用系统变焦，超出的部分由 GL 软件放大，预览和录像一致。"));
+            it.add(new UpdateItem("变焦刻度", "补上 50× / 80× / 100×，药丸按屏幕宽度自动等比例缩小，不会超出屏幕。"));
+            it.add(new UpdateItem("清理", "删掉了不再使用的 RenderEffect 折射代码。"));
+            all.add(new UpdateEntry("3.7.0", "2026-12-06", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("安卓编译修正", "缩放动画文件里两处调用被匿名类遮蔽导致无法编译，已加类名限定；行为不变。"));
+            all.add(new UpdateEntry("3.6.2", "2026-12-06", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("多功能面板缩回不再闪烁", "修好了缩回到按钮的最后一刻，面板整张闪回、出现一个大胶囊再消失的问题（录屏里约 0.13 秒）；现在缩到按钮上就融进去，干净利落。"));
+            it.add(new UpdateItem("展开不再回弹", "去掉了展开时「冲过头再弹回」，先快后缓、丝滑到位；和调色盘的滑入滑出用同一套手感。"));
+            it.add(new UpdateItem("中途点击不再乱跳", "展开没完就关，从当前位置往回缩，不会先跳回起点再动。"));
+            it.add(new UpdateItem("点「调色盘」首尾相接", "面板缩回进行到一半多时，调色盘就开始从下方升起，中间不再空一下。"));
+            it.add(new UpdateItem("安卓编译修正", "全景页的 setImmersive 和系统方法撞名导致无法编译，已改名。"));
+            all.add(new UpdateEntry("3.6.1", "2026-12-05", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("360° 全景（第一小版）", "多功能面板里的「360° 全景」不再是灰色了。点进去是全景列表，可以导入 .sphere 文件和普通的 2:1 全景图，拖动画面环视、双指缩放查看，也能导出 .sphere 或 JPG、重命名、删除。"));
+            it.add(new UpdateItem("和网页版澄影的 .sphere 文件互通", "网页版导出的 .sphere 可以直接导入，这里导出的也能在网页版里打开。"));
+            it.add(new UpdateItem("数据只在本机，不联网", "导入、查看都在手机里完成，列表保存在应用自己的目录里；想长期保存请用「导出」备份成 .sphere 文件。"));
+            it.add(new UpdateItem("这一版还没有拍摄和拼接", "「拍摄全景」按钮先显示说明，会在后面的版本开放。"));
+            it.add(new UpdateItem("设置界面向苹果版对齐（并入）", "卡片圆角 18、矢量箭头 / 对勾、长圆形开关、会滑动的分段选择、苹果式翻页视差、左边缘右滑返回、提示条样式。"));
+            it.add(new UpdateItem("固态玻璃和液态玻璃融合，统一叫「液态玻璃」（并入）", "界面风格只剩毛玻璃 / 液态玻璃 / 默认面板，旧设置自动迁移。"));
+            it.add(new UpdateItem("全部保留", "多功能面板缩放展开、调色盘滑入滑出、滤镜影调、波浪动效（快速冷启动 / 截图折射 / 无）、关于澄影动画。"));
+            all.add(new UpdateEntry("3.6.0", "2026-12-05", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("调色盘面板丝滑动画", "调色盘从屏幕下方慢慢向上滑出、收起时向下滑走，只用位移和透明度，没有弹跳、没有闪现；展开中途再点从当前位置反向。开了「减少动态效果」/ 系统关闭动画时直接切换。"));
+            it.add(new UpdateItem("融合 3.3.1", "波浪动效改为「快速冷启动 / 截图折射 / 无」，关于澄影进入时带波浪动画，设置 ⇄ 故障日记不再黑屏。安卓去掉微模糊。"));
+            it.add(new UpdateItem("保留", "多功能面板缩放展开、滤镜影调。"));
+            all.add(new UpdateEntry("3.5.0", "2026-12-05", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("多功能面板新增「滤镜影调」（并入 3.2.0）", "点开后是一排滤镜卡片，选哪张取景框马上变化，拍照和录像也带着滤镜，前后摄共用并记住；录制中不能更换。"));
+            it.add(new UpdateItem("多功能面板改成「缩放展开」", "点底部多功能按钮，面板从按钮位置带一点弹性放大展开，关闭时缩回按钮。系统关闭动画时退回原来的抽屉动画。"));
+            it.add(new UpdateItem("波浪动画防闪退", "切到后台再回来时，波浪的截图可能已被回收，现在会安全跳过而不是崩溃。"));
+            all.add(new UpdateEntry("3.4.0", "2026-12-03", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("波浪动效改名，和苹果一样", "快速冷启动（默认，实时播放第二个页面，没有折射）、截图折射（截图抓取页面，做折射效果）、无（没有任何动效）。"));
+            it.add(new UpdateItem("设置 ⇄ 故障日记", "按上面的选项播放对应的动画，不再黑屏、不再卡住。"));
+            it.add(new UpdateItem("关于澄影", "进入时也有开屏式的波浪动画（截图折射）。截图会缓存，内容没改就不重新截。"));
+            it.add(new UpdateItem("冷启动「无」", "只显示图标和文字，没有任何动效，直接开始拍摄。"));
+            it.add(new UpdateItem("去掉微模糊", "安卓也改成只有折射，没有模糊。"));
+            all.add(new UpdateEntry("3.3.1", "2026-12-04", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("页面自己带折射效果（新）", "「波浪动效」里新增「页面自己带折射效果(RenderEffect,即玻璃罩思路)」。设置 ⇄ 故障报告切换时，页面自己带着折射从底部光源长出来。"));
+            it.add(new UpdateItem("微模糊、无模糊", "保持不变。"));
+            it.add(new UpdateItem("兼容", "需要 Android 13 及以上，低版本自动退回无模糊。"));
+            all.add(new UpdateEntry("3.3.0", "2026-12-03", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
+            it.add(new UpdateItem("多功能面板新增「滤镜影调」", "点开后是一排滤镜卡片——原画面、徕卡自然纪实、徕卡黑白、Kodak Portra 400、Fujifilm Classic Chrome、蔡司清透、CineStill 800T 电影夜景。点哪张就用哪张，取景框马上变化，选中的卡片有绿色描边，再点「原画面」就关掉。"));
+            it.add(new UpdateItem("拍照和录像都带滤镜", "预览、拍出来的照片、录下来的视频用的是同一套颜色运算，所见即所得。滤镜和调色盘（预设、色调、颜色、质感、颗粒）可以同时用，效果叠加在一起。"));
+            it.add(new UpdateItem("前后摄像头共用同一个滤镜，并且会记住", "下次打开还是上次选的那个。录制中不能更换滤镜，会提示「录制中无法使用滤镜」。"));
+            it.add(new UpdateItem("注意", "卡片上的缩略图是用一张固定的样张算出来的颜色效果，只用来参考；清晰度、颗粒、光晕这类效果只在真正的画面里才看得到。6 个滤镜均为模拟风格，并非官方滤镜或官方参数。"));
+            all.add(new UpdateEntry("3.2.0", "2026-12-03", "old", it));
+        }
+        {
+            List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("设置 ⇄ 故障报告的波浪改成实时版", "进入故障报告时，页面直接放好，波浪扫过的地方露出真实的故障报告页；返回时波浪收回，露出设置页。两个方向都是边播边能点。"));
             it.add(new UpdateItem("中途返回更顺", "进入的波浪还没播完就按返回，会从当前位置直接倒放回设置，不再直接跳回拍摄界面。"));
-            all.add(new UpdateEntry("3.1.0", "2026-12-03", "new", it));
+            all.add(new UpdateEntry("3.1.0", "2026-12-03", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("启动画面（新）", "打开 App 时先显示图标和澄影文字，停约 1 秒，再用波浪平滑过渡到拍摄界面（不需要的话可以关掉）。"));
             it.add(new UpdateItem("启动动画开关", "设置 → 外观 → 启动动画，默认关闭；关闭时快速打开，和以前一样。安卓 7.0 以下、或不支持 OpenGL ES 3.0 的手机直接快速打开。"));
-            all.add(new UpdateEntry("3.0.0", "2026-12-02", "new", it));
+            all.add(new UpdateEntry("3.0.0", "2026-12-02", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("切换动效（新）", "在「设置」和「故障报告」之间切换时，出现波浪过场：旧页面被波浪扫走，新页面从光源处露出来；返回时波浪收回光源。前进约 3.6 秒，返回约 2.5 秒。"));
             it.add(new UpdateItem("说明", "动效需要安卓 13 及以上、并且手机支持 OpenGL ES 3.0；不支持时仍是原来的滑动切换。苹果版本的动效还没做，将在下一版加上。"));
-            all.add(new UpdateEntry("2.10.0", "2026-12-01", "new", it));
+            all.add(new UpdateEntry("2.10.0", "2026-12-01", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -40,59 +157,59 @@ final class ContentData {
             it.add(new UpdateItem("故障报错日志：高亮与分组", "搜索结果里命中的文字用黄色底标出；列表按天分组，每天显示条数。"));
             it.add(new UpdateItem("故障报错日志：概览与标签", "顶部显示共几条、错误 / 警告 / 信息各几条、当前显示几条；标签横向排列，点一下只看这个标签。"));
             it.add(new UpdateItem("故障报错日志：操作", "新增「复制当前结果」（复制你现在筛选出来的内容）；导出全部、清空保留。"));
-            all.add(new UpdateEntry("2.9.0", "2026-11-28", "new", it));
+            all.add(new UpdateEntry("2.9.0", "2026-11-28", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("设置删减", "删除「倍率镜头切换」和「登录账号」。"));
             it.add(new UpdateItem("设置页说明", "版本号 2.8.0 只包含设置删减，其余与 2.7.4 相同。"));
-            all.add(new UpdateEntry("2.8.0", "2026-11-28", "new", it));
+            all.add(new UpdateEntry("2.8.0", "2026-11-28", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("检查更新", "点一下打开安卓版的 GitHub 库（Tiontec/lucida-android-phone），去那里下载新版本。"));
             it.add(new UpdateItem("设置页界面还原", "安卓设置页的界面恢复到 2.7.1 的样子（2.7.2 的重做撤回）。"));
             it.add(new UpdateItem("更新日记补全", "1.0.0 到 2.7.0 每个版本的更新内容都补进了版本更新页，按版本从新到旧排列。"));
-            all.add(new UpdateEntry("2.7.4", "2026-11-26", "new", it));
+            all.add(new UpdateEntry("2.7.4", "2026-11-26", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("双摄小窗默认在左边", "打开双摄时，小窗直接出现在左边（之前先出现在右边）。两端统一。"));
             it.add(new UpdateItem("设置删减", "去掉「录像时录制声音」开关（录像一律录声音）和「直录模式」（不需要这个功能）。两端统一。"));
-            all.add(new UpdateEntry("2.7.3", "2026-11-26", "new", it));
+            all.add(new UpdateEntry("2.7.3", "2026-11-26", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("安卓设置页界面重做", "卡片更圆润、有淡淡的描边；行的标题和说明分得更清楚；右侧的当前值用强调色（随皮肤变蓝或变黄）；箭头改成细线箭头；分组标题和卡片之间的间距统一。"));
             it.add(new UpdateItem("安卓设置页更快", "读设置值不再每次复制整张表；改了设置只重画看得见的那一页。"));
-            all.add(new UpdateEntry("2.7.2", "2026-11-26", "new", it));
+            all.add(new UpdateEntry("2.7.2", "2026-11-26", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("变焦倍率扩充生效", "在设置里改了「变焦倍率扩充」，变焦条和转盘马上跟着变（之前要切一次双摄才生效），单摄也能滑到 100×。"));
             it.add(new UpdateItem("片门全开分开", "单摄的片门全开在「取景与拍摄」里单独一个开关；双摄的片门全开在「双摄设置」里。两者互不影响。"));
-            all.add(new UpdateEntry("2.7.1", "2026-11-26", "new", it));
+            all.add(new UpdateEntry("2.7.1", "2026-11-26", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("相册导入改正", "之前「导入」是把本次拍的照片导进澄影相册，方向反了。现在点「导入」会打开系统文件选择器（照片和视频，可多选），选中的文件复制到 Pictures/澄影 并记入澄影列表，回到相册自动刷新，格子带橙框"));
             it.add(new UpdateItem("", "不需要额外的读取权限，系统选择器自己授权；导入的视频可以直接播放"));
             it.add(new UpdateItem("", "其余与 2.6.0 一致（变焦放大取景框、100 刻度、大肥鱼皮肤、相册橙框）"));
-            all.add(new UpdateEntry("2.7.0", "2026-11-26", "new", it));
+            all.add(new UpdateEntry("2.7.0", "2026-11-26", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("变焦放大取景框", "按 设置 → 变焦放大取景框 选的档位（10 / 20 / 25 / 30 / 50 / 80 / 100，默认 10），变焦超过该倍数时相机左上角出现小框，用黄色方框标出当前画面在整幅里的位置（变焦从画面中心放大，黄框在小框中心），拖动变焦时实时刷新"));
             it.add(new UpdateItem("", "新增文件 DualZoomMini.java，DualCameraActivity 在变焦回调里刷新小框"));
             it.add(new UpdateItem("", "其余与 2.5.0 一致（100 刻度、大肥鱼皮肤、相册橙框）"));
-            all.add(new UpdateEntry("2.6.0", "2026-11-26", "new", it));
+            all.add(new UpdateEntry("2.6.0", "2026-11-26", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("变焦条补 100 刻度", "之前刻度按步长递推，30 之后跳过 100，现在补上主刻度（…30、50、80、100），转盘和变焦条都能滑到 100"));
             it.add(new UpdateItem("新皮肤「大肥鱼」（MVP）", "设置 → 外观 → 皮肤 可选「原中版」/「大肥鱼」。大肥鱼强调色变蓝（#7FB6FF）、相机背景变深蓝、左下角有吉祥物；切换后关掉设置页立即生效，不用重启。顶部按钮、弹窗的蓝色玻璃样式本版没做"));
             it.add(new UpdateItem("相册橙框", "澄影拍的照片和视频格子加 #FF8A3D 细框；授权读取后重新打开相册，系统里其它的照片视频不加框"));
-            all.add(new UpdateEntry("2.5.0", "2026-11-26", "new", it));
+            all.add(new UpdateEntry("2.5.0", "2026-11-26", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -101,14 +218,14 @@ final class ContentData {
             it.add(new UpdateItem("设置页刷新率", "设置页打开时窗口刷新率提到本机最高（120Hz 机型走 120Hz），关闭后恢复；之前只有画中画拖动时才提高"));
             it.add(new UpdateItem("液态玻璃参数可调", "折射带宽度、折射位移、立体感、边缘高光都集中在 GlassSdf.java 顶部，默认 12 / 5 / 0.25 / 0.22，可直接按观感微调"));
             it.add(new UpdateItem("说明", "相册权限申请发生在相册构造函数里，授权后需重新打开相册才刷新（有意简化）"));
-            all.add(new UpdateEntry("2.4.0", "2026-11-26", "new", it));
+            all.add(new UpdateEntry("2.4.0", "2026-11-26", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("变焦扩充到 100×", "没超过硬件上限时用 CONTROL_ZOOM_RATIO；超过时不写它，整段改用 SCALER_CROP_REGION 完成（Camera2 规定写了 CONTROL_ZOOM_RATIO 后裁剪区会被忽略，两者不能混用）。之前上限被硬件数码变焦卡在约 30×，所以设置里选 100 只到 30。前置仍是 10×。超出硬件的部分是数码放大，画质会下降"));
             it.add(new UpdateItem("新图标与开屏", "黑角从四角泛洪识别后用归一化高斯卷积平滑延续；ic_launcher.png 各密度换成不透明方形（老系统不做圆角蒙版），开屏 launch_icon.png 用圆角透明版 + 「澄影」，背景交给深色的 LaunchBG。生成脚本 tools/make_icons.py 可复现"));
             it.add(new UpdateItem("", "其余与 2.2.0 一致（vivo 相机修复、广角长焦适配、界面风格搬家等）"));
-            all.add(new UpdateEntry("2.2.1", "2026-11-26", "new", it));
+            all.add(new UpdateEntry("2.2.1", "2026-11-26", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -118,7 +235,7 @@ final class ContentData {
             it.add(new UpdateItem("前置画面镜像默认开", "（只改默认值，已设置过的不受影响）"));
             it.add(new UpdateItem("变焦放大取景框", "七档：10 / 20 / 25 / 30 / 50 / 80 / 100"));
             it.add(new UpdateItem("灰色项说明统一", "写明「等什么功能开放」；更新记录分「新版本记录」（默认展开）与「旧版记录 11.x」（默认折叠）"));
-            all.add(new UpdateEntry("2.2.0", "2026-11-24", "new", it));
+            all.add(new UpdateEntry("2.2.0", "2026-11-24", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -126,7 +243,7 @@ final class ContentData {
             it.add(new UpdateItem("面板「编辑」排序", "用 A 自己的 1.7.0 版"));
             it.add(new UpdateItem("界面风格（新设置）", "设置主页最上面「界面风格」= 毛玻璃 / 液态玻璃（默认液态玻璃）\n· 安卓毛玻璃 = 原来的半透明渐变 + 描边\n· 安卓液态玻璃 = 圆形按钮和规格药丸拿取景画面（PixelCopy，约 10 帧/秒）用 drawBitmapMesh 做透镜折射（中间略放大、越靠边越挤压）+ 高光描边；其余面板仍是毛玻璃；取景没出画时自动退回毛玻璃"));
             it.add(new UpdateItem("", "修复了长焦和广角的切换"));
-            all.add(new UpdateEntry("2.0.0", "2026-11-20", "new", it));
+            all.add(new UpdateEntry("2.0.0", "2026-11-20", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -135,14 +252,14 @@ final class ContentData {
             it.add(new UpdateItem("长焦镜头倍数", "自动 / 2× / 2.5× / 3× / 4× / 5×；「自动」按镜头视场角算，手动选择变焦到该倍数时换长焦"));
             it.add(new UpdateItem("变焦倍率上限", "转盘刻度现在真能显示到 50× / 80× / 100×（以前封顶 30×）"));
             it.add(new UpdateItem("", "注册表 zoomSpeed / uwScale / teleScale 已改为 live"));
-            all.add(new UpdateEntry("1.9.0", "2026-11-20", "new", it));
+            all.add(new UpdateEntry("1.9.0", "2026-11-20", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("单摄实况设置接线", "只开一颗摄像头时，实况用「单摄」自己的四项设置——帧率（15/30/60）、时长（3/5/6/8 秒）、保存方式（只存实况 / 实况+静态照片）、计时显示；双摄仍用「双摄设置」那套，互不影响。安卓实况帧率在 GL 线程隔帧送编码器；「实况+静态照片」会多存一张同一瞬间 JPEG"));
             it.add(new UpdateItem("变焦倍率上限", "设置里可选 30× / 50× / 80× / 100×（实际不超过手机自己最大值；改完重启相机生效）"));
             it.add(new UpdateItem("", "注册表 5 项（sLiveFps / sLiveDur / sLiveStill / sLiveTimer / zoomRange）已改为 live"));
-            all.add(new UpdateEntry("1.8.0", "2026-11-20", "new", it));
+            all.add(new UpdateEntry("1.8.0", "2026-11-20", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -150,7 +267,7 @@ final class ContentData {
             it.add(new UpdateItem("多功能面板「编辑」排序", "右上角齿轮换成「编辑」⇄「完成」，长按图标拖动排序，点完成保存（panelOrder）；编辑中点图标不触发功能"));
             it.add(new UpdateItem("启动画面", "深蓝底 + 缩小图标 +「澄 影」（Android 12+ 系统启动页同底色）"));
             it.add(new UpdateItem("", "变焦：安卓合成摄像头（多数手机）本来就由系统无缝切换超广角/主摄/长焦，这版无额外改动"));
-            all.add(new UpdateEntry("1.7.0", "2026-11-20", "new", it));
+            all.add(new UpdateEntry("1.7.0", "2026-11-20", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -160,7 +277,7 @@ final class ContentData {
             it.add(new UpdateItem("录像点快门", "启动刚几百毫秒点停止，现在启动一完成立刻停止，不再被当成「开始」"));
             it.add(new UpdateItem("前置镜像按钮", "默认关（白色），点一下变黄镜像（键改 mirror2）"));
             it.add(new UpdateItem("倒计时震动", "设置新增「倒计时震动」开关（默认开），改用 Vibrator 直接震（新增 VIBRATE 权限）"));
-            all.add(new UpdateEntry("1.6.0", "2026-11-20", "new", it));
+            all.add(new UpdateEntry("1.6.0", "2026-11-20", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -169,19 +286,19 @@ final class ContentData {
             it.add(new UpdateItem("水平仪", "设置里「水平仪」开关。竖拿手机：中间一条线始终和地平线平行，歪在 0.8° 以内变黄；手机平放朝下拍：变成圆圈 + 小圆点，点进圈里并在约 1.5° 内变黄。歪超过 25° 只显示两端短线"));
             it.add(new UpdateItem("", "存储：lucida_dual 里 timerSec / gridLines / level"));
             it.add(new UpdateItem("", "多功能面板「倒计时」已从灰色改为可用"));
-            all.add(new UpdateEntry("1.5.0", "2026-11-20", "new", it));
+            all.add(new UpdateEntry("1.5.0", "2026-11-20", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("闪光灯（拍照补光）", "多功能面板「闪光灯」点一下切换 关 → 自动 → 开；开着时顶部规格药丸末尾显示「⚡自动 / ⚡开」\n· 后置（包括双摄）：先开手电筒补光，等 0.45 秒让曝光适应，再拍，拍完熄灭\n· 前置单摄：屏幕补光（整屏变白 + 亮度拉满，0.35 秒）\n· 「自动」：自动曝光已把感光度拉得很高 / 快门很慢（= 暗处）才闪\n· 拍实况时闪光灯不起作用（提示一次），要补光用底栏的手电筒按钮（常亮手电筒，录像也用它）"));
-            all.add(new UpdateEntry("1.4.0", "2026-11-20", "new", it));
+            all.add(new UpdateEntry("1.4.0", "2026-11-20", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
             it.add(new UpdateItem("新增画幅：16:9（铺满，默认）/ 4:3 / 1:1", "，竖屏取景。入口：顶部规格药丸 → 面板最后一行「画幅」"));
             it.add(new UpdateItem("", "取景框、拍照、录像、实况的成品尺寸都跟着画幅走；切换不重启摄像头（安卓）/ 重新配置一次（苹果，会转一下圈）"));
             it.add(new UpdateItem("", "「片门全开」开着时画幅固定 4:3（3:4 竖），此时改画幅会提示；录像 / 实况拍摄中不能改"));
-            all.add(new UpdateEntry("1.3.0", "2026-11-20", "new", it));
+            all.add(new UpdateEntry("1.3.0", "2026-11-20", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -191,7 +308,7 @@ final class ContentData {
             it.add(new UpdateItem("小窗滑动帧率 30/60/120", "拖动小窗时用 Choreographer 按所选帧率重画"));
             it.add(new UpdateItem("长焦 / 超广角", "枚举所有后置镜头，按等效焦距分类，转盘跨过阈值切镜头"));
             it.add(new UpdateItem("AppLog / SettingsRegistry", "日志收集器、设置注册表底层已合并"));
-            all.add(new UpdateEntry("1.2.0", "2026-11-20", "new", it));
+            all.add(new UpdateEntry("1.2.0", "2026-11-20", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -199,7 +316,7 @@ final class ContentData {
             it.add(new UpdateItem("新增「双摄」开关", "（点快门旁的多功能按键 → 功能面板第一行），默认关闭；开启时若设备不能同时开前后摄像头，自动退回单摄并提示「双摄不可使用」，原因写在功能面板里"));
             it.add(new UpdateItem("", "单摄时：底栏翻转按钮 = 切换前 / 后摄像头；布局、小窗形状按钮隐藏；调色盘不再分后置 / 前置 / 同时"));
             it.add(new UpdateItem("", "上次开着双摄、这次启动开不了：自动退回单摄并提示"));
-            all.add(new UpdateEntry("1.1.0", "2026-11-20", "new", it));
+            all.add(new UpdateEntry("1.1.0", "2026-11-20", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -208,7 +325,7 @@ final class ContentData {
             it.add(new UpdateItem("", "新增：底部快门和翻转按钮之间的「多功能按键」→ 功能面板（更多设置 / 调色盘预设顺序 / 关于）"));
             it.add(new UpdateItem("", "相机打不开（没有权限 / 设备不支持双摄）时弹窗说明原因，不再退出"));
             it.add(new UpdateItem("", "固定密钥签名，可直接覆盖安装"));
-            all.add(new UpdateEntry("1.0.0", "2026-11-20", "new", it));
+            all.add(new UpdateEntry("1.0.0", "2026-11-20", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();
@@ -542,15 +659,6 @@ final class ContentData {
             it.add(new UpdateItem("镜头校验放宽", "修复 iPhone 上因镜头编号写法不同，被误判成「没固定到长焦」而放弃长焦的问题。"));
             it.add(new UpdateItem("摄像头检测", "修正「主摄」数量；新增「预热记录」，方便看这台手机能不能同时开多颗镜头；「重新检测」会重新测试一次。"));
             all.add(new UpdateEntry("3.3.1", "2026年10月23日", "old", it));
-        }
-        {
-            List<UpdateItem> it = new ArrayList<UpdateItem>();
-            it.add(new UpdateItem("相册调色盘（新）", "相机左下角新增按钮，选一张系统相册里的照片，用澄影真实的调色盘（13 个风格 + 调色盘落点 + 强度）调色，调好点右上角「保存到照片」。照片按原始比例显示，16:9、1:1 都可以。"));
-            it.add(new UpdateItem("倍率镜头切换", "「更多设置 → 变焦 → 倍率镜头切换」可选 ① 边变焦边切镜头（默认）、② 变焦完之后再缓慢切镜头（淡入淡出）、③ 原版（澄影 23 的变焦方式）。"));
-            it.add(new UpdateItem("长焦从 10× 起使用", "3×~10× 用主摄数码放大，少一次换镜头；点 30× 时先数码变焦过去，等动画结束再切长焦。换镜头时新画面叠在旧画面上淡入，没有硬切。"));
-            it.add(new UpdateItem("原相机拍 HEIC", "新增 16:9 / 1:1 尺寸和没有 HDR 增益图的较老机型（含 HEIF）的实验性适配；处理失败时会显示一行诊断信息。"));
-            it.add(new UpdateItem("相册里的「保存」", "改为黄色字，去掉下划线。"));
-            all.add(new UpdateEntry("3.3.0", "2026年10月22日", "old", it));
         }
         {
             List<UpdateItem> it = new ArrayList<UpdateItem>();

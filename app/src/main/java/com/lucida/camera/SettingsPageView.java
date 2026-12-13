@@ -59,7 +59,10 @@ final class SettingsPageView extends FrameLayout {
         bp.leftMargin = DualUi.dp(c, 16);
         bar.addView(back, bp);
         TextView t = DualUi.label(c, title(), 18, PanelTheme.text(c));
-        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        // 苹果标题是半粗体（semibold = 600）；安卓 9 以上能直接指定字重，更低版本用「中等」字重，不用整粗体
+        t.setTypeface(android.os.Build.VERSION.SDK_INT >= 28
+                ? android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 600, false)
+                : android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         bar.addView(t, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         if (kind == PAGE && "log".equals(arg)) {
             logListener = new AppLog.Listener() { @Override public void onLogChanged() { refreshPage(); } };
@@ -98,6 +101,11 @@ final class SettingsPageView extends FrameLayout {
         else { SettingsRegistry.Item it = SettingsRegistry.item(arg); if (it != null) buildRadioPage(it); }
     }
 
+    /** 固定高度的空白（对应苹果的 setCustomSpacing 落在最后一项之后的那一段） */
+    private void spacer(int heightDp) {
+        list.addView(new View(getContext()), new LinearLayout.LayoutParams(-1, DualUi.dp(getContext(), heightDp)));
+    }
+
     private void add(View v, int topDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = DualUi.dp(getContext(), topDp);
@@ -121,23 +129,29 @@ final class SettingsPageView extends FrameLayout {
     private void buildHome() {
         final Context c = getContext();
         boolean first = true;
+        int gap = 0;            // 上一个集合收尾的间距：苹果里 页面型集合后面是 22，内联集合（分组）后面是 20
         for (final SettingsRegistry.Collection col : SettingsRegistry.COLLECTIONS) {
-            add(SettingsUi.heading(c, col.title), first ? 0 : 22);
+            if (SettingsRegistry.HIDDEN_ON_HOME.contains(col.id)) continue;       // 「波浪动画」只能从「界面与外观」点进去
+            add(SettingsUi.heading(c, col.title), first ? 0 : gap);
             first = false;
             if (col.kind == SettingsRegistry.K_INLINE) {
                 addGroups(col, 8);
+                gap = 20;
             } else {
+                gap = 22;
                 LinearLayout card = SettingsUi.card(c);
                 SettingsUi.addRow(card, SettingsUi.row(c, col.summary, null, null, SettingsUi.chevron(c), new Runnable() {
                     @Override public void run() { owner.push(COLLECTION, col.id); } }));
                 add(card, 8);
             }
         }
+        if (!first) spacer(gap);         // 苹果：最后一项后面也有这一段，再加上页面底部的 40
     }
 
     private void buildCollectionPage(SettingsRegistry.Collection col) {
         if (col.intro.length() > 0) add(SettingsUi.note(getContext(), SettingsRegistry.resolve(col.intro)), 0);
         addGroups(col, col.intro.length() > 0 ? 6 : 0);
+        spacer(20);                      // 苹果：每一组后面都有 20，最后一组也有
     }
 
     /** 把集合里的各分组画成：灰色小标题 + 卡片（一行一项）+ 灰色说明 */
@@ -160,7 +174,7 @@ final class SettingsPageView extends FrameLayout {
             List<String> foots = new ArrayList<String>();
             if (g.foot.length() > 0) foots.add(g.foot);
             foots.addAll(notes);
-            for (String f : foots) add(SettingsUi.note(c, SettingsRegistry.resolve(f)), 8);
+            for (int fi = 0; fi < foots.size(); fi++) add(SettingsUi.note(c, SettingsRegistry.resolve(foots.get(fi))), fi == 0 ? 8 : 6);
         }
     }
 
@@ -169,7 +183,11 @@ final class SettingsPageView extends FrameLayout {
         LinearLayout card = SettingsUi.card(c);
         for (View r : radioRows(it)) SettingsUi.addRow(card, r);
         add(card, 0);
-        for (String n : it.notes) add(SettingsUi.note(c, n), 10);
+        if (it.notes.isEmpty()) spacer(10);
+        else {
+            for (int ni = 0; ni < it.notes.size(); ni++) add(SettingsUi.note(c, it.notes.get(ni)), ni == 0 ? 10 : 6);
+            spacer(6);                   // 和苹果一样：每条说明后面都有 6
+        }
     }
 
     // ───────────── 一项 → 若干行 ─────────────
@@ -201,21 +219,19 @@ final class SettingsPageView extends FrameLayout {
                 owner.changed(it.reconfigure);
                 if (it.id.equals("glass")) owner.refreshAll();     // 玻璃样式变了，所有页面重画
             } });
-        FrameLayout box = new FrameLayout(c);
-        box.addView(sw, new FrameLayout.LayoutParams(DualUi.dp(c, 50), DualUi.dp(c, 28)));
-        return SettingsUi.row(c, it.title, SettingsRegistry.resolve(SettingsRegistry.subtitle(it)), null, box, null);
+        return SettingsUi.row(c, it.title, SettingsRegistry.resolve(SettingsRegistry.subtitle(it)), null, DualSwitch.box(c, sw), null);
     }
 
     private View segRow(final SettingsRegistry.Item it) {
         Context c = getContext();
         String[] labels = new String[it.options.size()];
         for (int i = 0; i < labels.length; i++) labels[i] = it.options.get(i).title;
-        final LinearLayout[] holder = new LinearLayout[1];
-        holder[0] = DualUi.seg(c, labels, SettingsRegistry.selectedIndex(st, it), new DualUi.IntCb() {
+        final DualSegmented[] holder = new DualSegmented[1];
+        holder[0] = new DualSegmented(c, labels, SettingsRegistry.selectedIndex(st, it), new DualSegmented.Cb() {
             @Override public void on(int i) {
                 if (i < 0 || i >= it.options.size()) return;
                 if (it.id.equals("ratio") && st.bool(st.bool("dualOn") ? "full" : "sFull")) {         // 片门全开时画幅固定 4:3：不改，选中态退回去
-                    DualUi.setSeg(holder[0], SettingsRegistry.selectedIndex(st, it));
+                    holder[0].select(SettingsRegistry.selectedIndex(st, it), true);
                     owner.toast("「片门全开」开着时画幅固定为 4:3，关掉后才能改");
                     return;
                 }
@@ -238,6 +254,7 @@ final class SettingsPageView extends FrameLayout {
         return SettingsUi.row(c, it.title, SettingsRegistry.subtitle(it), SettingsRegistry.rowValue(st, it), SettingsUi.chevron(c), new Runnable() {
             @Override public void run() {
                 if (it.isLive() && it.dest.equals("order")) owner.openOrder();
+                else if (it.isLive() && it.dest.startsWith("col:")) owner.push(COLLECTION, it.dest.substring(4));   // 点进某个集合页（例如 波浪动画）
                 else if (it.isLive() && SettingsPagesM3.isM3(it.dest)) owner.push(PAGE, it.dest);   // 日志 / 摄像头 / 版本 / 关于 / 赞赏
                 else owner.toast(SettingsRegistry.SOON_TOAST);
             } });
@@ -247,11 +264,11 @@ final class SettingsPageView extends FrameLayout {
     private List<View> radioRows(final SettingsRegistry.Item it) {
         final Context c = getContext();
         List<View> out = new ArrayList<View>();
-        final List<TextView> checks = new ArrayList<TextView>();
+        final List<View> checks = new ArrayList<View>();
         final List<String> values = new ArrayList<String>();
         String current = st.get(it.id);
         for (final SettingsRegistry.Option o : it.options) {
-            final TextView check = SettingsUi.check(c, o.v.equals(current) && !o.soon);
+            final View check = SettingsUi.check(c, o.v.equals(current) && !o.soon);
             checks.add(check); values.add(o.v);
             View row = SettingsUi.row(c, o.title, o.sub, null, check, new Runnable() {
                 @Override public void run() {

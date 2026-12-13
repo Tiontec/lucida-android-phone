@@ -40,10 +40,13 @@ final class DualIcon extends View {
         float W = Math.max(1, getWidth()), H = Math.max(1, getHeight());
         if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_MOVE) {
             glowX = e.getX(); glowY = e.getY();
-            float dx = Math.max(-1.2f, Math.min(1.2f, (glowX - W / 2) / W)), dy = Math.max(-1.2f, Math.min(1.2f, (glowY - H / 2) / H));
+            float rx = (glowX - W / 2) / W, ry = (glowY - H / 2) / H;          // 手指相对按钮中心（单位 = 按钮宽 / 高）
+            float dx = Math.max(-1.2f, Math.min(1.2f, rx)), dy = Math.max(-1.2f, Math.min(1.2f, ry));
             animate().cancel();
             setScaleX(1.06f + Math.abs(dx) * 0.3f); setScaleY(1.06f + Math.abs(dy) * 0.3f);
-            setTranslationX(dx * W * 0.16f); setTranslationY(dy * H * 0.16f);
+            // 橡皮筋式拉扯：越拉越吃力，但能拉得足够远（约 0.6 个按钮宽以上），顶栏图标往下拉时可以越过顶栏、盖到取景框上
+            // （以前最多只能位移 0.19 个按钮宽，刚蹭到取景框边缘）。顶栏图标在视图层级里本来就在取景框上面，不会被挡住。
+            setTranslationX(W * 0.9f * (float) Math.tanh(rx * 0.333f)); setTranslationY(H * 0.9f * (float) Math.tanh(ry * 0.333f));
             if (a == android.view.MotionEvent.ACTION_DOWN) { touching = true; glowA = 0f; fadeGlow(1f, 170); }
             invalidate();
         } else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) {
@@ -101,12 +104,16 @@ final class DualIcon extends View {
         p.setStyle(Paint.Style.STROKE);
         float u = s * 0.2f;      // 图标半尺寸 ≈ 0.2s
         switch (kind) {
-            case BACK:
-                path.reset(); path.moveTo(cx + u * .45f, cy - u); path.lineTo(cx - u * .55f, cy); path.lineTo(cx + u * .45f, cy + u);
-                c.drawPath(path, p); break;
-            case DOWN:
-                path.reset(); path.moveTo(cx - u, cy - u * .45f); path.lineTo(cx, cy + u * .55f); path.lineTo(cx + u, cy - u * .45f);
-                c.drawPath(path, p); break;
+            case BACK: {         // 和苹果的 chevron.left（semibold）比例接近：略小、略粗
+                float v = u * .84f;
+                p.setStrokeWidth(Math.max(2f, s * 0.06f));
+                path.reset(); path.moveTo(cx + v * .45f, cy - v); path.lineTo(cx - v * .55f, cy); path.lineTo(cx + v * .45f, cy + v);
+                c.drawPath(path, p); break; }
+            case DOWN: {         // chevron.down
+                float v = u * .84f;
+                p.setStrokeWidth(Math.max(2f, s * 0.06f));
+                path.reset(); path.moveTo(cx - v, cy - v * .45f); path.lineTo(cx, cy + v * .55f); path.lineTo(cx + v, cy - v * .45f);
+                c.drawPath(path, p); break; }
             case LIVE:
                 c.drawCircle(cx, cy, u * 1.05f, p);
                 p.setStyle(Paint.Style.FILL); c.drawCircle(cx, cy, u * .38f, p); p.setStyle(Paint.Style.STROKE);

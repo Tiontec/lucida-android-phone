@@ -88,6 +88,37 @@ final class AppLog {
         } catch (Throwable ignore) { }
     }
 
+    /**
+     * 一次性写入「诊断信息」：设备、系统、屏幕、内存、渲染相关的设置。发报告时这些信息一起带上，不用再问。
+     * 在 init 之后、界面建好之后调用（需要 Context）。
+     */
+    static void diag(Context c) {
+        try {
+            android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
+            android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            if (am != null) am.getMemoryInfo(mi);
+            Runtime rt = Runtime.getRuntime();
+            android.content.SharedPreferences sp = c.getSharedPreferences("lucida_dual", Context.MODE_PRIVATE);
+            StringBuilder sb = new StringBuilder();
+            sb.append("设备：").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('（').append(Build.DEVICE).append(" / ").append(Build.HARDWARE).append("）")
+              .append("\n系统：Android ").append(Build.VERSION.RELEASE).append("（API ").append(Build.VERSION.SDK_INT).append("，补丁 ").append(Build.VERSION.SECURITY_PATCH).append("）")
+              .append("\n指令集：").append(android.text.TextUtils.join(",", Build.SUPPORTED_ABIS))
+              .append("\n屏幕：").append(dm.widthPixels).append('x').append(dm.heightPixels).append(" 密度 ").append(dm.density).append("（").append(dm.densityDpi).append("dpi）")
+              .append("\n内存：系统可用 ").append(mi.availMem / 1048576).append("MB / 总 ").append(mi.totalMem / 1048576).append("MB").append(mi.lowMemory ? "（系统内存紧张）" : "")
+              .append("；本应用堆 已用 ").append((rt.totalMemory() - rt.freeMemory()) / 1048576).append("MB / 上限 ").append(rt.maxMemory() / 1048576).append("MB")
+              .append("\n界面设置：玻璃=").append(DualUi.glass).append(" 面板玻璃=").append(DualUi.panelGlass).append(" 液态=").append(DualUi.liquid())
+              .append(" 开屏波浪=").append(sp.getString("splash", "0")).append(" 开屏样式=").append(sp.getString("waveBlur", "soft"))
+              .append(" 其他波浪=").append(sp.getString("otherWave", "1")).append(" 其他样式=").append(sp.getString("otherWaveBlur", "soft"));
+            info("诊断", sb.toString());
+        } catch (Throwable t) { warn("诊断", "写诊断信息失败：" + t); }
+    }
+
+    /** 记一个捕获到的异常（带完整堆栈）：用于「不让它崩溃、但要留下证据」的地方 */
+    static void caught(String tag, String what, Throwable t) {
+        error(tag, what + "：" + t + "\n" + Log.getStackTraceString(t));
+    }
+
     /** 记录开关（日志页里的「记录日志」）。关闭后不再记录新日志 */
     static synchronized boolean enabled() { return on; }
     static void setEnabled(boolean v) {

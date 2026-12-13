@@ -67,6 +67,10 @@ final class SettingsStore {
         if (id.equals("level")) return b(p.level);
         if (id.equals("countVibrate")) return b(p.countVibrate);
         if (id.equals("panelOrder")) { try { return p.sp.getString("panelOrder", ""); } catch (Throwable t) { return ""; } }
+        // 「波浪动效」的「无」选项已经删掉：以前存过 none 的，统一当作快速冷启动（soft），设置页里才会有一项被勾上
+        if (id.equals("waveBlur")) {
+            try { if ("none".equals(p.sp.getString("waveBlur", null))) return "soft"; } catch (Throwable ignore) { }
+        }
         // 旧值 0（只存实况）/ 1（实况 + 静态照片）统一迁移为 pair（照片 + 视频）：两个旧值都不丢信息
         if (id.equals("sLiveStill")) {
             try {
@@ -76,13 +80,12 @@ final class SettingsStore {
         }
         // 没存过界面风格：按旧的「液态玻璃界面」开关推导（开 = 液态玻璃，关 = 默认面板），旧用户外观不变
         if (id.equals("glassStyle")) {
-            // 旧版存的 "liquid" 就是现在的「固态玻璃」，读出来统一改成 "solid"（外观不变）
+            // 3.3.0：固态玻璃（solid / 更早的 liquid）和液态玻璃（liquid2）融合成一个「液态玻璃」= liquid
             try {
-                String raw = p.sp.getString("glassStyle", null);
-                if ("liquid".equals(raw)) return "solid";
+                String raw = normGlass(p.sp.getString("glassStyle", null));
                 if (raw != null && valid(id, raw)) return raw;
             } catch (Throwable ignore) { }
-            return p.glass ? "solid" : "plain";   // 没存过：沿用旧的「液态玻璃」开关推导（开 = 固态玻璃）
+            return p.glass ? "liquid" : "plain";   // 没存过：沿用旧的「液态玻璃」开关推导（开 = 液态玻璃）
         }
         // ── 新增的键 ──
         try {
@@ -166,4 +169,10 @@ final class SettingsStore {
     boolean countVibrate() { return bool("countVibrate"); }
     /** 界面风格：frosted 毛玻璃（默认）/ liquid 液态玻璃（A 做完后接线；设置里这一项的「液态玻璃」现在灰色） */
     String glassStyle() { return get("glassStyle"); }
+
+    /** 旧版本存过的界面风格统一成现在的值：solid / liquid2 / 更早的 liquid → liquid；其余不变；null 还是 null */
+    static String normGlass(String raw) {
+        if (raw == null) return null;
+        return ("solid".equals(raw) || "liquid2".equals(raw)) ? "liquid" : raw;
+    }
 }

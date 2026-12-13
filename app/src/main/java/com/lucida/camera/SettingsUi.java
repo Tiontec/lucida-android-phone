@@ -20,6 +20,9 @@ final class SettingsUi {
 
     static int dp(Context c, float v) { return DualUi.dp(c, v); }
 
+    /** 卡片圆角：和苹果一样 18dp（3.4.0 之前是 14） */
+    static final float CARD_RADIUS_DP = 18f;
+
     /** 黄色集合标题 + 一条细线 */
     static View heading(Context c, String title) {
         LinearLayout h = new LinearLayout(c);
@@ -29,7 +32,7 @@ final class SettingsUi {
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         h.addView(t, new LinearLayout.LayoutParams(-2, -2));
         View line = new View(c);
-        line.setBackgroundColor(0x47FFD60A);
+        line.setBackgroundColor((DualUi.YELLOW & 0x00FFFFFF) | 0x47000000);      // 强调色 28%（换皮肤会跟着变）
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Math.max(1, dp(c, 1)), 1f);
         lp.leftMargin = dp(c, 12);
         h.addView(line, lp);
@@ -61,8 +64,11 @@ final class SettingsUi {
     static LinearLayout card(Context c) {
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
-        if (PanelTheme.isGlass(c)) col.setBackground(DualUi.surface(PanelTheme.glassTint(c), 14, c));
-        else col.setBackground(DualUi.round(PanelTheme.surface(c), 14, c));
+        if (PanelTheme.isGlass(c)) {
+            // 玻璃主题：数值按苹果端截图量出来的（见 GlassCardDrawable）；玻璃总开关关掉 / 面板样式不是玻璃时仍用原来的底
+            if (DualUi.glass && DualUi.panelGlass) col.setBackground(new GlassCardDrawable(dp(c, CARD_RADIUS_DP), DualUi.liquid(), c.getResources().getDisplayMetrics().density));
+            else col.setBackground(DualUi.surface(PanelTheme.glassTint(c), CARD_RADIUS_DP, c));
+        } else col.setBackground(DualUi.round(PanelTheme.surface(c), CARD_RADIUS_DP, c));
         col.setClipToOutline(true);
         col.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
         return col;
@@ -71,11 +77,14 @@ final class SettingsUi {
     static void addRow(LinearLayout card, View row) {
         Context c = card.getContext();
         if (card.getChildCount() > 0) {
+            // 和苹果一样：占 1dp 高的盒子，里面居中一条 0.5dp 的线，左边缩进 16（以前只占 0.5dp，每条分割线让整张卡片矮了约半个点）
+            FrameLayout box = new FrameLayout(c);
             View d = new View(c);
             d.setBackgroundColor(PanelTheme.divider(c));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 0.5f)));
-            lp.leftMargin = dp(c, 16);
-            card.addView(d, lp);
+            FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(-1, Math.max(1, dp(c, 0.5f)), Gravity.CENTER_VERTICAL);
+            dl.leftMargin = dp(c, 16);
+            box.addView(d, dl);
+            card.addView(box, new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1))));
         }
         card.addView(row, new LinearLayout.LayoutParams(-1, -2));
     }
@@ -135,12 +144,15 @@ final class SettingsUi {
         LinearLayout top = new LinearLayout(c);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.addView(DualUi.label(c, title, 16, PanelTheme.text(c)), new LinearLayout.LayoutParams(0, -2, 1f));
-        if (value != null && value.length() > 0) top.addView(DualUi.label(c, value, 15, PanelTheme.value(c)));
+        if (value != null && value.length() > 0) {
+            LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2); vp.leftMargin = dp(c, 8);     // 苹果：标题和当前值之间 8
+            top.addView(DualUi.label(c, value, 15, PanelTheme.value(c)), vp);
+        }
         col.addView(top, new LinearLayout.LayoutParams(-1, -2));
         if (sub != null && sub.length() > 0) {
             TextView s = DualUi.label(c, sub, 12.5f, PanelTheme.sub(c));
-            s.setPadding(0, dp(c, 3), 0, 0);
-            col.addView(s, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2); sp.topMargin = dp(c, 8);      // 苹果：控件行里标题和说明之间是 8（不是行里的 3）
+            col.addView(s, sp);
         }
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2); cp.topMargin = dp(c, 10);
         col.addView(control, cp);
@@ -159,11 +171,12 @@ final class SettingsUi {
         return f;
     }
 
-    static TextView chevron(Context c) { return DualUi.label(c, "›", 22, PanelTheme.value(c)); }
+    /** 右箭头（矢量，对应苹果的 chevron.right） */
+    static View chevron(Context c) { return new SettingsGlyph(c, SettingsGlyph.CHEVRON); }
 
-    static TextView check(Context c, boolean on) {
-        TextView t = DualUi.label(c, "✓", 20, DualUi.YELLOW);
-        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    /** 对勾（矢量，强调色，对应苹果的 checkmark）。on = false 时占位但不显示 */
+    static View check(Context c, boolean on) {
+        View t = new SettingsGlyph(c, SettingsGlyph.CHECK);
         t.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
         return t;
     }

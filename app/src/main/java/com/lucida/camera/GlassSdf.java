@@ -11,7 +11,7 @@ import android.graphics.Shader;
 
 /**
  * 液态玻璃（新，来自「液态玻璃技能包」）：圆角矩形的 SDF 折射 + 边缘高光，用 AGSL（RuntimeShader）实现。
- * 只支持 Android 13（API 33）及以上；更低版本 supported() 返回 false，调用方退回固态玻璃（GlassRefract 的 mesh 版）。
+ * 只支持 Android 13（API 33）及以上；更低版本 supported() 返回 false，调用方改用 GlassRefract 里的透镜折弯（mesh）版——两者现在是同一种「液态玻璃」，只是实现不同。
  * 输入：和固态玻璃一样，是控件背后那一块取景小图（crop），由 GlassRefract 按时裁好。
  * 公式对应技能包 glsl-shaders.md 的圆角矩形 shader（sdRoundedRect / 梯度 / circleMap / 远离区域直接返回），
  * 修正了原文的问题：梯度的 normalize 在中心点为 NaN（这里用 safeNorm）；smoothstep 边界顺序（这里 edge0 < edge1）。
@@ -85,9 +85,10 @@ final class GlassSdf {
 
     /**
      * 在 c 的局部坐标 (0,0)-(w,h) 画一块圆角 r 的液态玻璃，背景取自 crop。
-     * 返回 false = 不能画（低版本 / 出错），调用方退回固态玻璃。
+     * cf：画上去时套的颜色滤镜（融合版用它带上原固态玻璃的「颜色」：饱和度略提），可以为 null。
+     * 返回 false = 不能画（低版本 / 出错），调用方改用透镜折弯版。
      */
-    static boolean draw(Canvas c, Bitmap pad, float ml, float mt, float innerW, float innerH, float w, float h, float r, float density) {
+    static boolean draw(Canvas c, Bitmap pad, float ml, float mt, float innerW, float innerH, float w, float h, float r, float density, android.graphics.ColorFilter cf) {
         if (!supported() || pad == null || w <= 0 || h <= 0 || innerW <= 0 || innerH <= 0) return false;
         try {
             if (sh == null) sh = new RuntimeShader(SRC);
@@ -104,10 +105,10 @@ final class GlassSdf {
             M.postScale(w / innerW, h / innerH);      // 控件的像素尺寸 → 局部坐标
             bs.setLocalMatrix(M);
             sh.setInputShader("content", bs);
-            P.setShader(sh);
+            P.setShader(sh); P.setColorFilter(cf);
             RF.set(0, 0, w, h);
             c.drawRoundRect(RF, r, r, P);
-            P.setShader(null);
+            P.setShader(null); P.setColorFilter(null);
             return true;
         } catch (Throwable t) {
             return false;

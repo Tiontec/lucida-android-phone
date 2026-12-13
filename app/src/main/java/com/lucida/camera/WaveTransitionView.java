@@ -40,10 +40,24 @@ final class WaveTransitionView extends GLSurfaceView {
     /** 播完时最后停在哪一侧（true = 停在故障报告） */
     boolean endedRevealed() { return renderer.endedRevealed(); }
 
+    /** 波浪模式（和苹果同名）："live" = 快速冷启动（实时）；"refract" = 截图折射（静态）。「无」选项已删除，以前存过 none 的当作 live。 */
+    static String modeOf(Context c, String key) {
+        String v = c.getSharedPreferences("lucida_dual", Context.MODE_PRIVATE).getString(key, "soft");
+        return "clear".equals(v) ? "refract" : "live";
+    }
+    /** 开屏波浪用哪种（设置 → 界面与外观 → 波浪动画 → 开屏波浪动画选择） */
+    static String splashMode(Context c) { return modeOf(c, "waveBlur"); }
+    /** 应用内其他波浪（设置页 → 故障日记 / 关于 等）用哪种（「其他波浪动画选择」） */
+    static String otherMode(Context c) { return modeOf(c, "otherWaveBlur"); }
+    /** 「其他波浪动画」开关：关掉后，除开屏外应用内所有波浪都不播，直接切换页面（默认开） */
+    static boolean otherOn(Context c) {
+        return supported(c) && !"0".equals(c.getSharedPreferences("lucida_dual", Context.MODE_PRIVATE).getString("otherWave", "1"));
+    }
+
     /** 读取设置里的「波浪动效」（存在 lucida_dual 里）：无模糊 → 0.01，否则微模糊 4 */
     static void applyBlurSetting(Context c) {
         String v = c.getSharedPreferences("lucida_dual", Context.MODE_PRIVATE).getString("waveBlur", "soft");
-        WaveRenderer.BLUR_R = "clear".equals(v) ? 0.01 : 4.0;
+        WaveRenderer.BLUR_R = 0.01;                             // 和苹果一样：没有微模糊，只有折射   // 折射页面模式下，启动画面用 GL 版的无模糊
     }
 
     /** 设备是否支持 OpenGL ES 3.0 */
