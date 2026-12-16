@@ -1,0 +1,24 @@
+name: 将安卓 1.7.3 标为最新发行版
+on:
+  push:
+    branches: ['publish/android-1.7.3-liquid-glass']
+    paths: ['.github/workflows/set-android-1.7.3-latest.yml']
+permissions:
+  contents: write
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Tiontec/lucida-android-phone
+      TAG: android-v1.7.3-liquid-glass
+    steps:
+      - name: 更新最新标记并核验
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GH_REPO" --json name,isDraft,isPrerelease --jq '.name == "澄影相机 Android 1.7.3" and (.isDraft | not) and (.isPrerelease | not)' | grep -Fx true
+          gh release edit "$TAG" --repo "$GH_REPO" --latest
+          latest="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
+          test "$latest" = "$TAG"
+          gh api "repos/$GH_REPO/releases/latest" --jq '{tag_name,name,html_url}'
