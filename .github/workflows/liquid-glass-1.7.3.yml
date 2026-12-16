@@ -35,7 +35,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: 安装 Android SDK 和原生库工具链
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          set -euo pipefail
+          df -h "$ANDROID_HOME"
+          sudo rm -rf /usr/share/dotnet /opt/ghc
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1'
+          version=28.2.13676358
+          for attempt in 1 2 3; do
+            if [[ -x "$ANDROID_HOME/ndk/$version/ndk-build" ]] &&
+               grep -q "$version" "$ANDROID_HOME/ndk/$version/source.properties"; then
+              break
+            fi
+            rm -rf "$ANDROID_HOME/ndk/$version" "$ANDROID_HOME/.temp"
+            if "$sdkmanager" "ndk;$version"; then
+              break
+            fi
+            df -h "$ANDROID_HOME"
+            sleep "$((attempt * 10))"
+          done
+          test -x "$ANDROID_HOME/ndk/$version/ndk-build"
+          grep -q "$version" "$ANDROID_HOME/ndk/$version/source.properties"
+          df -h "$ANDROID_HOME"
       - name: 编译 Android 测试安装包
         working-directory: project
         run: ./gradlew --no-daemon --max-workers=3 :app:assembleDebug --stacktrace
