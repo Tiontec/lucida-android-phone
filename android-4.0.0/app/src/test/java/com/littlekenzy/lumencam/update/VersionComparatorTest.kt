@@ -1,0 +1,37 @@
+package com.littlekenzy.lumencam.update
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VersionComparatorTest {
+    @org.junit.Test fun androidReleaseTags() {
+        org.junit.Assert.assertEquals("4.0.1", VersionComparator.normalize("android-v4.0.1"))
+        org.junit.Assert.assertTrue(VersionComparator.isNewer("android-v4.0.1", "4.0.0"))
+        org.junit.Assert.assertFalse(VersionComparator.isNewer("android-v1.7.3-liquid-glass", "4.0.0"))
+    }
+
+
+    @Test
+    fun newerPatchMinorAndMajorVersionsDetected() {
+        assertTrue(VersionComparator.isNewer("v1.1.1", "1.0.0"))
+        assertTrue(VersionComparator.isNewer("v1.1.2", "v1.1.1"))
+        assertTrue(VersionComparator.isNewer("1.10.0", "1.2.9"))
+        assertTrue(VersionComparator.isNewer("2.0.0", "1.99.99"))
+    }
+
+    @Test
+    fun sameOrOlderVersionsNotNewer() {
+        assertFalse(VersionComparator.isNewer("v1.1.1", "1.1.1"))
+        assertFalse(VersionComparator.isNewer("1.0.0", "1.1.1"))
+        assertFalse(VersionComparator.isNewer("v1.1", "1.1.0"))
+    }
+
+    @Test
+    fun stableBeatsPrerelease() {
+        assertTrue(VersionComparator.isNewer("1.2.0", "1.2.0-beta1"))
+        assertFalse(VersionComparator.isNewer("1.2.0-beta1", "1.2.0"))
+        assertEquals("1.1.1", VersionComparator.normalize("  V1.1.1 "))
+    }
+}
