@@ -241,7 +241,7 @@ private fun CardPanelBody(
                 histogramOn = state.histogram,
                 rawEnabled = state.settings.saveRawWithJpeg,
                 rawAvailable = state.caps?.supportsRaw == true,
-                backendLabel = if (state.backend == CameraBackend.CAMERA2) "Camera2 engine" else "CameraX engine",
+                backendLabel = if (state.backend == CameraBackend.CAMERA2) "Camera2 引擎" else "CameraX 引擎",
                 onManual = vm::onManualSettings,
                 onAssist = { p, z, h -> vm.onToggleAssist(p, z, h) },
                 onToggleRaw = vm::onToggleRaw,

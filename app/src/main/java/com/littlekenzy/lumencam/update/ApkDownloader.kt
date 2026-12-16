@@ -55,8 +55,8 @@ class ApkDownloader @Inject constructor(
     ): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val safeTag = tagName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val target = File(dir, "LumenCam-$safeTag.apk")
-        val part = File(dir, "LumenCam-$safeTag.apk.part")
+        val target = File(dir, "LucidaAndroid-$safeTag.apk")
+        val part = File(dir, "LucidaAndroid-$safeTag.apk.part")
 
         // Reuse already downloaded APK if intact.
         if (target.exists() && expectedSizeBytes != null && expectedSizeBytes > 0L && target.length() == expectedSizeBytes) {
@@ -126,7 +126,7 @@ class ApkDownloader @Inject constructor(
                 instanceFollowRedirects = false
                 connectTimeout = 15_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "LumenCam/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "LucidaAndroid/${BuildConfig.VERSION_NAME}")
                 setRequestProperty("Accept", "application/octet-stream, */*")
             }
             val code = conn.responseCode

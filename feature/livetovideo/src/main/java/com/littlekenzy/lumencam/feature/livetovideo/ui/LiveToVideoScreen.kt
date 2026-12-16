@@ -760,7 +760,7 @@ private fun LivePhotoLibraryPickerOverlay(
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            if (filter == 0) "液态相机相册中还没有实况照片" else "此筛选下没有内容",
+                            if (filter == 0) "相册中还没有实况照片" else "此筛选下没有内容",
                             color = Color.White.copy(alpha = 0.72f),
                             fontSize = 13.sp,
                         )

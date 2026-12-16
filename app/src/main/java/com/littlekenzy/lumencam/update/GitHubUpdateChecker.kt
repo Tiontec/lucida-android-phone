@@ -88,7 +88,7 @@ class GitHubUpdateChecker @Inject constructor(
                 connectTimeout = 8_000
                 readTimeout = 8_000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "LumenCam/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "LucidaAndroid/${BuildConfig.VERSION_NAME}")
             }
             if (conn.responseCode !in 200..299) {
                 Log.w(TAG, "GitHub release check returned HTTP ${conn.responseCode}")
@@ -110,12 +110,12 @@ class GitHubUpdateChecker @Inject constructor(
 
         internal fun parseReleaseJson(rawJson: String): AppUpdateInfo? {
             val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
-            if (obj.optBoolean("draft", false)) return null
+            if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) return null
             val tag = obj.optString("tag_name", "").trim()
             if (tag.isEmpty()) return null
 
             val normalized = VersionComparator.normalize(tag)
-            val title = obj.optString("name", "").trim().ifEmpty { "Lumen Cam $tag" }
+            val title = obj.optString("name", "").trim().ifEmpty { "澄影相机 Android $normalized" }
             val htmlUrl = obj.optString("html_url", "").trim().ifEmpty { "$REPO_RELEASES_URL/tag/$tag" }
             val rawNotes = obj.optString("body", "").trim()
 
@@ -160,7 +160,7 @@ class GitHubUpdateChecker @Inject constructor(
         }
 
         private fun cleanReleaseNotes(markdown: String): String {
-            if (markdown.isBlank()) return "Versi terbaru Lumen Cam sudah tersedia dengan peningkatan performa dan stabilitas."
+            if (markdown.isBlank()) return "澄影相机新版本已发布，开发者未填写更新说明。"
             val lines = markdown.removePrefix("\uFEFF")
                 .lines()
                 .takeWhile { !it.trimStart().startsWith("### SHA-256", ignoreCase = true) }
@@ -173,7 +173,7 @@ class GitHubUpdateChecker @Inject constructor(
                 }
                 .filter { it.isNotEmpty() }
             return lines.joinToString("\n").ifBlank {
-                "液态相机的最新版本已发布。"
+                "澄影相机新版本已发布。"
             }
         }
     }

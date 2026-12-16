@@ -6,6 +6,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VersionComparatorTest {
+    @Test fun lucidaReleaseSelectsApkAndChineseNotes() {
+        assertEquals("https://api.github.com/repos/Tiontec/lucida-android-phone/releases/latest", GitHubUpdateChecker.LATEST_RELEASE_API)
+        val url = "https://github.com/Tiontec/lucida-android-phone/releases/download/android-v4.0.1/Lucida.apk"
+        val info = requireNotNull(GitHubUpdateChecker.parseReleaseJson("""
+            {"tag_name":"android-v4.0.1","body":"## 优化开屏波浪","assets":[
+              {"name":"Lucida.zip","browser_download_url":"$url.zip"},
+              {"name":"Lucida.apk","browser_download_url":"$url","size":1234567}]}
+        """.trimIndent()))
+        assertEquals("4.0.1", info.versionName)
+        assertEquals("优化开屏波浪", info.releaseNotes)
+        assertEquals(url, info.apkDownloadUrl)
+        assertEquals("澄影相机 Android 4.0.1", info.title)
+        assertTrue(GitHubUpdateChecker.parseReleaseJson("""{"tag_name":"v5.0.0","prerelease":true}""") == null)
+    }
+
     @org.junit.Test fun androidReleaseTags() {
         org.junit.Assert.assertEquals("4.0.1", VersionComparator.normalize("android-v4.0.1"))
         org.junit.Assert.assertTrue(VersionComparator.isNewer("android-v4.0.1", "4.0.0"))
