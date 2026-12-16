@@ -60,7 +60,7 @@ class DetectObjectsUseCase(
             val area = (r - l) * (bt - t)
             if (area < 0.002f) return@mapNotNull null
             val topLabel = obj.labels.maxByOrNull { it.confidence }
-            val lblText = topLabel?.text ?: "Object"
+            val lblText = topLabel?.text ?: "物体"
             val isPerson = lblText.contains("person", true) || lblText.contains("fashion", true) ||
                 (area > 0.04f && (bt - t) > (r - l) * 1.15f)
             val cx = (l + r) * 0.5f
@@ -107,7 +107,7 @@ class DetectObjectsUseCase(
                 regions += DetectedRegion(
                     id = "distraction_$objCount",
                     label = c.label,
-                    accessibilityLabel = "${c.label}, small object $objCount",
+                    accessibilityLabel = "${c.label}, 小物体 $objCount",
                     category = DetectionCategory.SMALL_DISTRACTION,
                     confidence = c.confidence,
                     left = c.left,
@@ -222,7 +222,7 @@ class DetectObjectsUseCase(
                     wires += DetectedRegion(
                         id = "wire_$idx",
                         label = "电线 $idx",
-                        accessibilityLabel = "Power line $idx",
+                        accessibilityLabel = "电线 $idx",
                         category = DetectionCategory.WIRE,
                         confidence = 0.82f,
                         left = lNorm,

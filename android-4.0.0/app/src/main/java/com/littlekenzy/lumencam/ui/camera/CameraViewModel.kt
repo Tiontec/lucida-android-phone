@@ -1041,7 +1041,7 @@ class CameraViewModel @Inject constructor(
                     onProgress = { p -> _state.update { it.copy(superResProgress = p) } },
                 )
                 res.metrics?.takeIf { it.fusedFrames >= 2 }?.let { m ->
-                    showMessage("Super-Res ${formatZoom(st.zoom)} · ${m.fusedFrames} frames (${m.outputWidth}×${m.outputHeight})")
+                    showMessage("超分变焦 ${formatZoom(st.zoom)} · ${m.fusedFrames} 帧（${m.outputWidth}×${m.outputHeight}）")
                 }
                 res.saved
             } else {
@@ -1111,7 +1111,7 @@ class CameraViewModel @Inject constructor(
         burstJob = null
         val n = _state.value.burstCount
         _state.update { it.copy(burstCount = 0) }
-        if (n > 0) showMessage("$n burst photos saved")
+        if (n > 0) showMessage("已保存 ${n} 张连拍照片")
     }
 
     // ------------------------------------------------------------------ recording
@@ -1164,7 +1164,7 @@ class CameraViewModel @Inject constructor(
             recordingStartMs = System.currentTimeMillis()
             _events.tryEmit(CameraEvent.RecordStartFeedback)
             if (caps?.supportsHighSpeed == true && st.mode == CaptureMode.SLOW_MOTION && captureFps < 120) {
-                showMessage("Slow motion at ${captureFps} fps (high-speed sessions need Camera2 high-speed support)")
+                showMessage("慢动作每秒 ${captureFps} 帧（高速拍摄需要 Camera2 支持）")
             }
         } catch (t: Throwable) {
             showMessage("无法开始录像：${t.message}")

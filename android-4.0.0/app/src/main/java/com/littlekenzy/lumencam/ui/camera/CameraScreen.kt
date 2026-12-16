@@ -577,7 +577,7 @@ private fun ModeHint(state: CameraUiState, modifier: Modifier = Modifier) {
     val text = when (state.mode) {
         CaptureMode.PHOTO -> when {
             state.extraDigitalZoom > 1.05f && !state.superResProgress.active ->
-                if (state.superResZoomArmed) "超远变焦 $zoomLabel · Super-Res" else "超远变焦 $zoomLabel"
+                if (state.superResZoomArmed) "超远变焦 $zoomLabel · 超分变焦" else "超远变焦 $zoomLabel"
             state.superResZoomArmed && !state.superResProgress.active ->
                 "超分变焦 · $zoomLabel"
             else -> null
@@ -772,7 +772,7 @@ private fun BottomControls(
                         valueRange = 0f..1f,
                         activeTrackColor = LumenColors.Gold,
                         inactiveTrackColor = Color.White.copy(alpha = 0.24f),
-                        modifier = Modifier.semantics { contentDescription = "Zoom slider up to ${vm.formatZoom(maxZoom)}" },
+                        modifier = Modifier.semantics { contentDescription = "变焦上限 ${vm.formatZoom(maxZoom)}" },
                     )
                     val quickStops = remember(minZoom, maxZoom) {
                         buildList {

@@ -248,7 +248,7 @@ fun EditorScreen(
             onDismissRequest = vm::dismissError,
             title = { Text("编辑器") },
             text = { Text(msg) },
-            confirmButton = { TextButton(onClick = { vm.dismissError(); if (state.item == null) onBack() }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { vm.dismissError(); if (state.item == null) onBack() }) { Text("确定") } },
         )
     }
 }

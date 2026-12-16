@@ -4,13 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -26,7 +24,6 @@ fun SplashWaveOverlay(
     onFinish: () -> Unit,
     enabled: Boolean = true,
     waveMode: String = "live",
-
 ) {
     val context = LocalContext.current
     // 设置里的波浪模式："live"（快速冷启动，默认）/ "refract"（截图折射）/ "none"（无波浪直接进）

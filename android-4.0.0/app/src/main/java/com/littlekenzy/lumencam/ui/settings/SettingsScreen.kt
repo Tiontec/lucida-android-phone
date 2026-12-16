@@ -186,10 +186,10 @@ fun SettingsScreen(
                     title = "波浪模式",
                     subtitle = "快速冷启动：波浪推走开屏，下面是实时拍摄画面（默认）；截图折射：用启动时的取景画面模拟水波折射",
                 )
-                Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SegChip("快速冷启动", s.waveMode == "live") { vm.update { it.copy(waveMode = "live") } }
                     SegChip("截图折射", s.waveMode == "refract") { vm.update { it.copy(waveMode = "refract") } }
-                    SegChip("无", s.waveMode == "none") { vm.update { it.copy(waveMode = "none") } }
+                    SegChip("关闭", s.waveMode == "none") { vm.update { it.copy(waveMode = "none") } }
                 }
             }
 

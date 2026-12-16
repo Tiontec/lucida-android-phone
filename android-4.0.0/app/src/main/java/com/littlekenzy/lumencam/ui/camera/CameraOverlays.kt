@@ -413,9 +413,9 @@ fun SuperResCaptureBanner(
         exit = if (reduceMotion) fadeOut(tween(120)) else fadeOut(tween(140)) + scaleOut(targetScale = 0.88f),
     ) {
         val label = when (progress.phase) {
-            SuperResPhase.CAPTURING -> "SUPER-RES ${progress.capturedFrames}/${progress.targetFrames}"
-            SuperResPhase.ALIGNING -> "ALIGNING ${progress.capturedFrames} FRAMES"
-            SuperResPhase.FUSING -> "FUSING ${progress.capturedFrames} FRAMES · ${progress.upscaleFactor}× SR"
+            SuperResPhase.CAPTURING -> "超分拍摄 ${progress.capturedFrames}/${progress.targetFrames}"
+            SuperResPhase.ALIGNING -> "正在对齐 ${progress.capturedFrames} 帧"
+            SuperResPhase.FUSING -> "正在合成 ${progress.capturedFrames} 帧 · ${progress.upscaleFactor} 倍超分"
             SuperResPhase.SAVING -> progress.statusText.uppercase()
             SuperResPhase.IDLE -> ""
         }
@@ -427,7 +427,7 @@ fun SuperResCaptureBanner(
                 .liquidGlass(RoundedCornerShape(18.dp), overGpuGlass = true, rimWidth = 1.2.dp)
                 .background(LumenColors.Gold.copy(alpha = 0.92f), RoundedCornerShape(18.dp))
                 .padding(horizontal = 14.dp, vertical = 6.dp)
-                .semantics { contentDescription = progress.statusText.ifBlank { "Super-Resolution Zoom processing" } },
+                .semantics { contentDescription = progress.statusText.ifBlank { "正在处理超分变焦" } },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
@@ -530,7 +530,7 @@ fun CountdownOverlay(seconds: Int?, modifier: Modifier = Modifier) {
                 color = Color.White,
                 fontSize = 96.sp,
                 fontWeight = FontWeight.Light,
-                modifier = Modifier.semantics { contentDescription = "Timer $seconds seconds" },
+                modifier = Modifier.semantics { contentDescription = "倒计时 ${seconds} 秒" },
             )
         }
     }
@@ -581,8 +581,8 @@ fun PerformanceHud(stats: RenderStats, uiFps: Float, eis: Boolean, backend: Stri
         val gpuColor = if (stats.fps >= 50f) Color(0xFF6CFF8E) else if (stats.fps >= 28f) LumenColors.Gold else LumenColors.Record
         Text("GL  ${"%.1f".format(stats.fps)} fps  ${"%.2f".format(stats.frameCpuMs)} ms", style = mono, color = gpuColor)
         Text("UI  ${"%.1f".format(uiFps)} fps", style = mono, color = Color.White)
-        Text("cam ${stats.cameraWidth}×${stats.cameraHeight}  scene ${stats.sceneWidth}×${stats.sceneHeight}", style = mono, color = Color.White)
-        Text("tier ${stats.tierLabel}  $backend${if (eis) "  EIS" else ""}", style = mono, color = Color.White)
+        Text("相机 ${stats.cameraWidth}×${stats.cameraHeight}  画面 ${stats.sceneWidth}×${stats.sceneHeight}", style = mono, color = Color.White)
+        Text("性能档位 ${stats.tierLabel}  $backend${if (eis) "  EIS" else ""}", style = mono, color = Color.White)
     }
 }
 
@@ -676,7 +676,7 @@ fun RecordingPill(
             .liquidGlass(CircleShape, overGpuGlass = true, rimWidth = 1.35.dp)
             .liquidGlassGlow(CircleShape, active = !paused, intensity = 0.92f)
             .padding(start = 16.dp, end = 8.dp)
-            .semantics { contentDescription = "Recording ${s / 60} minutes ${s % 60} seconds" },
+            .semantics { contentDescription = "已录制 ${s / 60} 分 ${s % 60} 秒" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {

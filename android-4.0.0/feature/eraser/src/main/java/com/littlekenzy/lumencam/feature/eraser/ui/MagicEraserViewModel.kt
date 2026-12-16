@@ -540,7 +540,7 @@ class MagicEraserViewModel @Inject constructor(
             }
             pushHistoryStep(
                 EraserTool.EXPAND,
-                "Smart Fill edges (${"%.1f".format(st.straightenAngleDeg)}°)",
+                "智能补边 (${"%.1f".format(st.straightenAngleDeg)}°)",
                 out,
                 GeneratedRegionMeta("SmartFill", 0f, 0f, 1f, 1f),
             )

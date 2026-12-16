@@ -158,7 +158,7 @@ fun LutImporterContent(
                                     Text("素材库中已有相同文件", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFB703))
                                 }
                             } else if (bad != null) {
-                                Text(bad.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                Text(bad.explanation(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -489,7 +489,7 @@ fun CommunityBrowserContent(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(r.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${r.fullName} · ${if (r.lutCount > 0) "${r.lutCount} LUTs" else r.formats.joinToString("/")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${r.fullName} · ${if (r.lutCount > 0) "${r.lutCount} 个 LUT" else r.formats.joinToString("/")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Star, contentDescription = null, tint = Color(0xFFFFD166), modifier = Modifier.size(16.dp))
@@ -554,4 +554,23 @@ private fun LicenceBadgeChip(rawLicence: String, category: LicenceCategory) {
             .background(bg.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp),
     )
+}
+
+private fun LutParseResult.Malformed.explanation(): String {
+    val detail = reason.lowercase()
+    val message = when {
+        reason.any { it in '一'..'龥' } -> reason
+        "50 mb" in detail -> "单个 LUT 文件不能超过 50 MB。"
+        "300 mb" in detail -> "合集大小不能超过 300 MB。"
+        "extension" in detail -> "不支持此文件格式，请选择 LUT 文件或 ZIP 合集。"
+        "dimensions" in detail -> "图片尺寸不符合 HALD 或条带式 LUT 的要求。"
+        "truncated" in detail || "incomplete" in detail -> "数据不完整，请重新下载或导出文件。"
+        "nan" in detail || "out-of-range" in detail -> "颜色数值无效或超出范围。"
+        "rgb" in detail || "triplet" in detail -> "颜色数据格式有误，每组应包含红、绿、蓝三个数值。"
+        "size" in detail || "header" in detail -> "请检查 LUT 文件头和采样点数量。"
+        "decode" in detail -> "无法读取图片，请检查文件是否损坏。"
+        "zip" in detail -> "无法解压合集，请检查压缩包和文件路径。"
+        else -> "无法导入文件，请检查文件格式、内容和读取权限。"
+    }
+    return (lineNumber?.let { "第 ${it} 行：" } ?: "") + message
 }

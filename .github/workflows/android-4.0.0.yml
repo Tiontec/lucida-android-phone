@@ -4,7 +4,7 @@ on:
     branches: [android-4.0.0]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,6 +24,18 @@ jobs:
           actual = {p.relative_to(src).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in src.rglob("*") if p.is_file()}
           assert actual == json.load(open("ci/android-4.0.0.json"))
           PYTHON
+      - name: 同步校验过的完整工程到独立分支
+        if: github.event_name == 'push' && github.ref == 'refs/heads/android-4.0.0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp -a project/. android-4.0.0/
+          git add -f -- android-4.0.0/
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '同步澄影相机 4.0.0 完整 Android Studio 工程与资源'
+            gh auth setup-git
+            git push origin HEAD:refs/heads/android-4.0.0
+          fi
       - name: 打包工程和中文更新说明
         run: |
           mkdir -p dist

@@ -141,7 +141,7 @@ data class AppSettings(
     val ltvAllowStillHold: Boolean = true,
     val ltvAllowBounce: Boolean = false,
     val ltvAllowLoop: Boolean = true,
-    val ltvInterpolation: String = "AUTO",
+    val ltv补帧方式：String = "AUTO",
     val ltvBackgroundExport: Boolean = true,
     val ltvKeepScreenOn: Boolean = true,
     val ltvSaveProject: Boolean = true,
