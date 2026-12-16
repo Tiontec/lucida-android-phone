@@ -1,0 +1,27 @@
+name: 将安卓 1.7.3 转为正式发行
+on:
+  push:
+    branches: ['publish/android-1.7.3-liquid-glass']
+    paths: ['.github/workflows/promote-android-1.7.3.yml']
+permissions:
+  contents: write
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Tiontec/lucida-android-phone
+      TAG: android-v1.7.3-liquid-glass
+      EXPECTED_TITLE: 澄影相机 Android 1.7.3
+    steps:
+      - name: 仅修改现有发行版的标题和预发行标记
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GH_REPO" --json tagName,isDraft,isPrerelease,name,assets,body > before.json
+          jq -e --arg tag "$TAG" '.tagName == $tag and (.isDraft | not) and ([.assets[].name] | index("Lucida-Android-v1.7.3-debug.apk") != null and index("Lucida-Android-v1.7.3-source.zip") != null and index("Lucida-Android-v1.7.3-CHANGES.md") != null)' before.json
+          gh release edit "$TAG" --repo "$GH_REPO" --title "$EXPECTED_TITLE" --prerelease=false --latest=false
+          gh release view "$TAG" --repo "$GH_REPO" --json tagName,isDraft,isPrerelease,name,assets,body,url > after.json
+          jq -e --arg title "$EXPECTED_TITLE" --slurpfile before before.json '.name == $title and (.isDraft | not) and (.isPrerelease | not) and .body == $before[0].body and ([.assets[].name]|sort) == ([$before[0].assets[].name]|sort)' after.json
+          jq -c '{name,isDraft,isPrerelease,url,assets:[.assets[].name]}' after.json
+          gh api "repos/$GH_REPO/releases/latest" --jq '{latest: .tag_name}'
