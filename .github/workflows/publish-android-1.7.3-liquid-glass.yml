@@ -1,0 +1,102 @@
+name: 发布安卓 1.7.3 液态玻璃测试版
+on:
+  push:
+    branches: ['publish/android-1.7.3-liquid-glass']
+    paths: ['.github/workflows/publish-android-1.7.3-liquid-glass.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: lucida-android-release-1.7.3-liquid-glass
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Tiontec/lucida-android-phone
+      RUN_ID: '49860034057'
+      TARGET_SHA: 70989132e8c64ad7915286b68b87a00e3828ac77
+      RELEASE_TAG: android-v1.7.3-liquid-glass
+    steps:
+      - name: 核实构建成功并取出已校验的产物
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .head_sha)" = "$TARGET_SHA"
+          test "$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .conclusion)" = success
+          mkdir incoming assets
+          gh api "repos/$GH_REPO/actions/artifacts/17029327550/zip" > incoming/apk.zip
+          gh api "repos/$GH_REPO/actions/artifacts/17028137950/zip" > incoming/source.zip
+          python3 - <<'PY'
+          from pathlib import Path
+          import io
+          import zipfile
+          groups = {
+              'apk.zip': {
+                  'Lucida-Android-v1.7.3-debug.apk': 'Lucida-Android-v1.7.3-debug.apk',
+                  'SHA256SUMS.txt': 'SHA256SUMS.txt',
+              },
+              'source.zip': {
+                  'Lucida-Android-v1.7.3-source.zip': 'Lucida-Android-v1.7.3-source.zip',
+                  '澄影相机-v1.7.3-更新说明.md': '澄影相机-v1.7.3-更新说明.md',
+              },
+          }
+          for group, files in groups.items():
+              with zipfile.ZipFile(Path('incoming', group)) as archive:
+                  assert archive.testzip() is None
+                  for original, output in files.items():
+                      entries = [e for e in archive.namelist() if not e.endswith('/') and Path(e).name == original]
+                      assert len(entries) == 1, (original, archive.namelist())
+                      payload = archive.read(entries[0])
+                      if output.endswith(('.apk', '.zip')):
+                          with zipfile.ZipFile(io.BytesIO(payload)) as package:
+                              assert package.testzip() is None
+                              names = package.namelist()
+                              if output.endswith('.apk'):
+                                  assert {'AndroidManifest.xml', 'assets/shaders/composite.frag', 'lib/arm64-v8a/liblumen_superres_native.so'} <= set(names)
+                              else:
+                                  assert 'gradlew' in names and 'CHANGES.md' in names
+                      Path('assets', output).write_bytes(payload)
+                      print(f'Validated {output}: {len(payload)} bytes')
+          PY
+          (cd assets && sha256sum -c SHA256SUMS.txt)
+      - name: 写好中文说明并发布为预发行版
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          original = Path('assets/澄影相机-v1.7.3-更新说明.md')
+          old = original.read_text()
+          assert old.startswith('# 澄影相机 Android 1.7.3 更新说明')
+          title, rest = old.split('\n', 1)
+          intro = (
+              '\n**这是独立测试包，不是澄影重构版 3.10.0 的升级。** '
+              '它使用包名 com.littlekenzy.lumencam、调试签名和版本号 37。'
+              '无需卸载原有的 3.10.0；如果手机上已有不同签名的同包名测试版，Android 会拒绝覆盖安装。\n\n'
+              '在下方 **Assets（资产）** 下载 APK、完整工程源码 ZIP 或更新说明。'
+              'GitHub 自动附带的 Source code 压缩包不是完整工程，请选名称含 source 的自定义资产。\n'
+          )
+          verified = (
+              '\n## 构建验证\n\n'
+              '[GitHub Actions](https://github.com/Tiontec/lucida-android-phone/actions/runs/49860034057) '
+              '已通过 APK 编译、签名与着色器核验，以及渲染测试。'
+              '尚未在安卓真机上验证取景器和液态玻璃效果。\n'
+          )
+          Path('assets/Lucida-Android-v1.7.3-CHANGES.md').write_text(title + '\n' + intro + '\n' + rest.rstrip() + '\n' + verified)
+          PY
+          rm 'assets/澄影相机-v1.7.3-更新说明.md'
+          (cd assets && sha256sum Lucida-Android-v1.7.3-debug.apk Lucida-Android-v1.7.3-source.zip Lucida-Android-v1.7.3-CHANGES.md > SHA256SUMS.txt)
+          notes=assets/Lucida-Android-v1.7.3-CHANGES.md
+          if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo 'Test release already exists, refusing to replace it.'
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" --repo "$GH_REPO" --target "$TARGET_SHA" --draft --prerelease \
+            --title '澄影相机 Android 1.7.3 液态玻璃修复测试版' --notes-file "$notes" \
+            assets/Lucida-Android-v1.7.3-debug.apk assets/Lucida-Android-v1.7.3-source.zip "$notes" assets/SHA256SUMS.txt
+          gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false --prerelease --latest=false
+          gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json isDraft,isPrerelease,url,assets --jq '{isDraft,isPrerelease,url,assets:[.assets[].name]}'
