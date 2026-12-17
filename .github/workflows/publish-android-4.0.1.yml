@@ -1,0 +1,87 @@
+name: 发布澄影相机 Android 4.0.1
+on:
+  push:
+    branches: ['publish/android-4.0.1']
+    paths: ['.github/workflows/publish-android-4.0.1.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: lucida-android-release-v4.0.1
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Tiontec/lucida-android-phone
+      RUN_ID: '49973658336'
+      TARGET_SHA: 926368d39d53b8345840889e92fd8894a4be11c9
+      TAG: v4.0.1
+    steps:
+      - name: 核验构建与下载资产
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .head_sha)" = "$TARGET_SHA"
+          test "$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .conclusion)" = success
+          mkdir incoming assets
+          gh api "repos/$GH_REPO/actions/artifacts/17080200907/zip" > incoming/apk.zip
+          gh api "repos/$GH_REPO/actions/artifacts/17078434172/zip" > incoming/source.zip
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          import shutil
+          expected = {
+              'apk.zip': ['Lucida-Android-v4.0.1-debug.apk', 'SHA256SUMS.txt'],
+              'source.zip': ['Lucida-Android-v4.0.1-source.zip', '澄影相机-v4.0.1-更新说明.md'],
+          }
+          for archive, names in expected.items():
+              with zipfile.ZipFile(Path('incoming', archive)) as z:
+                  for name in names:
+                      hits = [e for e in z.infolist() if not e.is_dir() and Path(e.filename).name == name]
+                      assert len(hits) == 1, (name, z.namelist())
+                      with z.open(hits[0]) as src, Path('assets', name).open('wb') as out:
+                          shutil.copyfileobj(src, out)
+              print(f'Extracted {archive}: {names}')
+          with zipfile.ZipFile('assets/Lucida-Android-v4.0.1-debug.apk') as apk:
+              assert {'AndroidManifest.xml', 'assets/shaders/composite.frag', 'lib/arm64-v8a/liblumen_superres_native.so'} <= set(apk.namelist())
+          with zipfile.ZipFile('assets/Lucida-Android-v4.0.1-source.zip') as source:
+              assert {'gradlew', 'CHANGES.md', 'app/build.gradle.kts'} <= set(source.namelist())
+          PY
+          (cd assets && sha256sum -c SHA256SUMS.txt)
+      - name: 填写中文更新说明并发布
+        run: |
+          set -euo pipefail
+          latest_before="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
+          python3 - <<'PY'
+          from pathlib import Path
+          old = Path('assets/澄影相机-v4.0.1-更新说明.md')
+          s = old.read_text(encoding='utf-8-sig')
+          assert s.startswith('# 澄影相机 Android 4.0.1')
+          extra = (
+              '\n\n## 下载与验证\n\n'
+              '在本页下方「Assets（资产）」下载 APK 和完整工程源码 ZIP。'
+              '这是调试签名的独立安装包，不是 1.7.3 的覆盖更新；'
+              '如要覆盖同包名的旧版本，安卓还要求安装包签名一致。\n\n'
+              '[GitHub Actions 构建](https://github.com/Tiontec/lucida-android-phone/actions/runs/49973658336)'
+              '已通过编译、APK 签名核验和自动化测试。\n'
+          )
+          old.unlink()
+          Path('assets/Lucida-Android-v4.0.1-CHANGES.md').write_text(s.rstrip() + extra, encoding='utf-8')
+          PY
+          (cd assets && sha256sum Lucida-Android-v4.0.1-debug.apk Lucida-Android-v4.0.1-source.zip Lucida-Android-v4.0.1-CHANGES.md > SHA256SUMS.txt)
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to replace it automatically."
+            exit 1
+          fi
+          notes=assets/Lucida-Android-v4.0.1-CHANGES.md
+          gh release create "$TAG" --repo "$GH_REPO" --draft --target "$TARGET_SHA" \
+            --title '澄影相机 Android 4.0.1' --notes-file "$notes" \
+            assets/Lucida-Android-v4.0.1-debug.apk assets/Lucida-Android-v4.0.1-source.zip "$notes" assets/SHA256SUMS.txt
+          gh release edit "$TAG" --repo "$GH_REPO" --draft=false --latest=false
+          gh release view "$TAG" --repo "$GH_REPO" --json isDraft,isPrerelease,name,url,assets \
+            --jq '{isDraft,isPrerelease,name,url,assets:[.assets[].name]}'
+          latest_after="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
+          printf 'Latest: %s -> %s\n' "$latest_before" "$latest_after"
