@@ -1,5 +1,6 @@
 package com.littlekenzy.lumencam
 
+import com.littlekenzy.lumencam.designsystem.glass.*
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -96,6 +97,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 // 需求4：开屏波浪（快速冷启动 / 截图折射 / 无，照 lucida-wave-skill 实时版移植）
                 var splashDone by remember { mutableStateOf(false) }
+                GlassHost(dark) {
                 LumenNavHost(
                     checkingUpdate = manualStatus is ManualCheckResult.Checking,
                     onCheckUpdate = { updateVm.checkManually() },
@@ -107,6 +109,7 @@ class MainActivity : ComponentActivity() {
                     onIncomingLutStudioConsumed = { incomingLutStudioTrigger.value = 0 },
                     liveToVideoBridge = liveToVideoBridge,
                 )
+                }
                 val result = manualStatus as? ManualCheckResult.UpToDate
                 val unavailable = manualStatus is ManualCheckResult.Unavailable
                 if ((result != null || unavailable) && pendingUpdate == null) {

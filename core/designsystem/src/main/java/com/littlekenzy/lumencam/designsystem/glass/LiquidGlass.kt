@@ -1,5 +1,6 @@
 package com.littlekenzy.lumencam.designsystem.glass
 
+import com.littlekenzy.lumencam.domain.model.Dial
 import android.graphics.RuntimeShader
 import android.os.Build
 import android.provider.Settings
@@ -88,7 +89,7 @@ fun rememberReduceMotion(): Boolean {
 
 /** Full optical bounds plus the visible part of a scrolling/animated control. */
 @Immutable
-data class GlassRect(val bounds: Rect, val visible: Rect, val cornerRadiusPx: Float, val layer: Int)
+data class GlassRect(val bounds: Rect, val visible: Rect, val cornerRadiusPx: Float, val layer: Int, val zone: Zone = Zone.ALL)
 
 class GlassRegistry {
     val regions: SnapshotStateMap<Any, GlassRect> = mutableStateMapOf()
@@ -121,6 +122,7 @@ private fun Modifier.trackGlass(
     val anchor = remember(registry, glassKey) { LensAnchor() }
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
+    val zone = LocalZone.current
     val layer = LocalGlassLayer.current + layerOffset
     DisposableEffect(registry, anchor) {
         onDispose {
@@ -138,7 +140,7 @@ private fun Modifier.trackGlass(
             val outline = shape.createOutline(coords.size.toSize(), direction, density)
             val radius = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
             val scale = min(full.width / coords.size.width, full.height / coords.size.height)
-            val lens = GlassRect(full, visible, radius * scale, layer)
+            val lens = GlassRect(full, visible, radius * scale, layer, zone)
             if (registry.regions[anchor] != lens) registry.regions[anchor] = lens
         }
     }
@@ -168,11 +170,12 @@ fun Modifier.liquidTouchStretch(
     maxScaleDelta: Float = 0.055f,
 ): Modifier = composed {
     val reduceMotion = rememberReduceMotion()
-    if (!enabled || reduceMotion) return@composed this
+    val tune = glassTune()
+    if (!enabled || reduceMotion || tune[Dial.PULL]==0) return@composed this
 
     val density = LocalDensity.current
     val densityVal = density.density.coerceAtLeast(1f)
-    val maxPx = with(density) { maxTranslateDp.toPx() }
+    val maxPx = with(density) { maxTranslateDp.toPx()*tune.ratio(Dial.PULL) }
 
     val sim = remember { PullState() }
     val wakeChannel = remember { Channel<Unit>(Channel.CONFLATED) }
@@ -181,7 +184,7 @@ fun Modifier.liquidTouchStretch(
     val scaleXState = remember { mutableFloatStateOf(1f) }
     val scaleYState = remember { mutableFloatStateOf(1f) }
 
-    LaunchedEffect(maxScaleDelta) {
+    LaunchedEffect(maxScaleDelta,tune) {
         while (true) {
             wakeChannel.receive()
             var lastNs = 0L
@@ -191,7 +194,8 @@ fun Modifier.liquidTouchStretch(
                     lastNs = now
                     val held = sim.held
                     val sizeDp = max(sim.widthPx, sim.heightPx) / densityVal
-                    val spec = if (held) GlassSprings.pullFollow(sizeDp) else GlassSprings.PULL_RELEASE
+                    val baseSpring = if (held) GlassSprings.pullFollow(sizeDp) else GlassSprings.PULL_RELEASE
+                    val spec = baseSpring.copy(omega=baseSpring.omega*tune.ratio(Dial.SPEED), zeta=if(held) baseSpring.zeta else 1f-0.42f*tune.ratio(Dial.SPRING))
                     val mx = stepSpring(sim.sx, if (held) sim.targetX else 0f, spec, dt)
                     val my = stepSpring(sim.sy, if (held) sim.targetY else 0f, spec, dt)
 
@@ -205,7 +209,7 @@ fun Modifier.liquidTouchStretch(
                         widthPx = sim.widthPx,
                         heightPx = sim.heightPx,
                         density = densityVal,
-                        maxScaleDeltaCap = maxScaleDelta.coerceAtLeast(0.01f),
+                        maxScaleDeltaCap = (maxScaleDelta*tune.ratio(Dial.PULL)).coerceAtLeast(0.01f),
                     )
                     scaleXState.floatValue = csx
                     scaleYState.floatValue = csy
@@ -435,9 +439,17 @@ fun Modifier.liquidGlass(
     }
 
     // 液态玻璃透明度（设置项）：在 Composable 上下文读取，drawBehind 里只读捕获的值
-    val glassOpacityFactor = com.littlekenzy.lumencam.designsystem.theme.LocalGlassOpacity.current
+    val tune = LocalScheme.current.forZone(LocalZone.current)
+    val tilt = LocalTilt.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    val flow = if (tune!=null && tune[Dial.FLOW]>0 && !reduceMotion && registry==null)
+        rememberInfiniteTransition(label="流光").animateFloat(0f,6.283185f,
+            infiniteRepeatable(tween(300000/tune[Dial.FLOW],easing=LinearEasing)),label="流光方向") else null
+    val glassOpacityFactor = tune?.ratio(Dial.CLEAR) ?: com.littlekenzy.lumencam.designsystem.theme.LocalGlassOpacity.current
     val tracked = if (registry != null) trackGlass(registry, shape, glassKey, layerOffset) else this
-    val clipped = tracked.clip(shape)
+    val elevated = if(tune!=null && !gpu && tune[Dial.SHADOW]>0)
+        tracked.graphicsLayer { shadowElevation=4.dp.toPx()*tune.ratio(Dial.SHADOW); this.shape=shape; clip=false } else tracked
+    val clipped = elevated.clip(shape)
     val surface = if (Build.VERSION.SDK_INT >= 33 && photo != null) clipped.refractPhoto(photo, shape) else clipped
     val base = surface
         .drawBehind {
@@ -445,18 +457,40 @@ fun Modifier.liquidGlass(
             if (!gpu) {
                 // Default matches Lumen. Higher transparency reduces the fill.
                 val fill = style.fill.copy(alpha = (style.fill.alpha * (1.62f - glassOpacityFactor)).coerceIn(0f, 1f))
-                drawOutline(outline, fill)
+                drawOutline(outline, if(tune==null) fill else fill.copy(alpha=(fill.alpha+tune.ratio(Dial.BLUR)*0.26f).coerceIn(0f,1f)))
             }
             if (sheen != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 // Over the camera the GLES SDF already supplies the curved rim.
                 val radius = if (gpu) 0f else (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
-                sheen.update(size.width, size.height, densityVal, if (gpu) 0.38f else 1f, radius)
+                sheen.update(size.width, size.height, densityVal, (if (gpu) 0.38f else 1f)*(tune?.ratio(Dial.SHINE) ?: 1f), radius)
                 drawOutline(outline, sheen.brush)
             } else {
-                drawOutline(outline, fallbackSheenBrush)
+                drawOutline(outline, fallbackSheenBrush,alpha=(tune?.ratio(Dial.SHINE) ?: 1f).coerceAtMost(1f))
             }
         }
-        .border(rimWidth, rimBrush, shape)
+        .drawBehind {
+            if(tune!=null && size.minDimension>0f) {
+                if(registry==null && tune[Dial.TINT]>0) drawRect(Brush.linearGradient(listOf(Color(0xff000000.toInt() or tune.start),Color(0xff000000.toInt() or tune.end))),alpha=tune.ratio(Dial.TINT))
+                if(!gpu && tune[Dial.LIGHT]!=100) drawRect(if(tune[Dial.LIGHT]>100) Color.White else Color.Black,alpha=kotlin.math.abs(tune.ratio(Dial.LIGHT)-1f)*0.45f)
+                if(tune[Dial.WIDTH]>0 && tune[Dial.SHINE]>0) {
+                    val a=tune[Dial.ANGLE]*0.017453293f+(flow?.value ?: 0f)+tilt.value*tune[Dial.GYRO]
+                    val v=Offset(kotlin.math.cos(a)*size.width/2,kotlin.math.sin(a)*size.height/2)
+                    val brush=Brush.linearGradient(listOf(Color.White,Color.Transparent,Color.White),center-v,center+v)
+                    drawOutline(shape.createOutline(size,layoutDirection,this),brush,alpha=(0.55f*tune.ratio(Dial.SHINE)).coerceAtMost(1f),style=androidx.compose.ui.graphics.drawscope.Stroke(rimWidth.toPx()*2*tune.ratio(Dial.WIDTH)))
+                }
+            }
+        }
+        .then(if(tune==null) Modifier.border(rimWidth,rimBrush,shape) else Modifier)
+        .then(if(tune!=null && tune[Dial.VIBE]>0) Modifier.pointerInput(tune[Dial.VIBE]) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
+                view.performHapticFeedback(when {
+                    tune[Dial.VIBE]<34 -> android.view.HapticFeedbackConstants.CLOCK_TICK
+                    tune[Dial.VIBE]<67 -> android.view.HapticFeedbackConstants.VIRTUAL_KEY
+                    else -> android.view.HapticFeedbackConstants.LONG_PRESS
+                })
+            }
+        } else Modifier)
 
     if (lightSim != null && lightWake != null && lightLevel != null) {
         base

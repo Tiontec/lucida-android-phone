@@ -1,5 +1,6 @@
 package com.littlekenzy.lumencam.ui.navigation
 
+import com.littlekenzy.lumencam.designsystem.glass.*
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.fadeIn
@@ -140,6 +141,7 @@ fun LumenNavHost(
             )
         }
         composable(Routes.EDITOR, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+            GlassArea(Zone.EDIT) {
             EditorScreen(
                 onBack = { nav.popBackStack() },
                 onDone = { msg ->
@@ -148,6 +150,7 @@ fun LumenNavHost(
                 },
                 onOpenMagicEraser = { uri -> nav.navigate(Routes.magicEraser(uri)) },
             )
+            }
         }
         composable(
             route = Routes.MAGIC_ERASER,
@@ -155,6 +158,7 @@ fun LumenNavHost(
         ) { entry ->
             val encoded = entry.arguments?.getString("uri").orEmpty()
             val decoded = Uri.decode(encoded)
+            GlassArea(Zone.EDIT) {
             MagicEraserScreen(
                 sourceUri = decoded,
                 onBack = { nav.popBackStack() },
@@ -163,6 +167,7 @@ fun LumenNavHost(
                     nav.popBackStack()
                 },
             )
+            }
         }
         composable(Routes.CLEAN_SHOT_REVIEW) {
             CleanShotReviewScreen(
@@ -191,12 +196,14 @@ fun LumenNavHost(
             LutStudioScreen(onBack = { nav.popBackStack() })
         }
         composable(Routes.SETTINGS) {
+            GlassArea(Zone.SETTINGS) {
             SettingsScreen(
                 onBack = { nav.popBackStack() },
                 checkingUpdate = checkingUpdate,
                 onCheckUpdate = onCheckUpdate,
                 onOpenLutStudio = { nav.navigate(Routes.LUT_STUDIO) },
             )
+            }
         }
     }
 }

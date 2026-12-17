@@ -1,5 +1,6 @@
 package com.littlekenzy.lumencam.designsystem.glass
 
+import com.littlekenzy.lumencam.domain.model.Dial
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -71,7 +72,8 @@ internal fun Modifier.refractPhoto(source: PhotoLayer, shape: Shape): Modifier {
     val origin = remember { mutableStateOf(Offset.Zero) }
     val shader = remember { runCatching { RuntimeShader(PHOTO_LENS) }.getOrNull() }
     val style = LocalGlassStyle.current
-    val clarity = LocalGlassOpacity.current
+    val t = LocalScheme.current.forZone(LocalZone.current)
+    val clarity = t?.ratio(Dial.CLEAR) ?: LocalGlassOpacity.current
     val strength = LocalGlassReflectivity.current
     if (shader == null) return drawBehind {
         drawRect(style.fill.copy(alpha = (style.fill.alpha * (1.62f - clarity)).coerceIn(0f, 1f)))
@@ -81,7 +83,9 @@ internal fun Modifier.refractPhoto(source: PhotoLayer, shape: Shape): Modifier {
             val outline = shape.createOutline(size, layoutDirection, this)
             val radius = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
             shader.setFloatUniform("box", size.width, size.height, radius, density)
-            shader.setFloatUniform("optics", clarity, strength)
+            shader.setFloatUniform("optics", clarity, if(t==null) strength else 0.45f)
+            shader.setFloatUniform("lens", t?.ratio(Dial.BEND) ?: 1f, (t?.get(Dial.SPLIT) ?: 25)/25f, t?.ratio(Dial.BLUR) ?: 0f, (t?.get(Dial.EDGE) ?: 12).toFloat())
+            shader.setFloatUniform("grade", t?.ratio(Dial.SAT) ?: 1f, t?.ratio(Dial.LIGHT) ?: 1f, t?.ratio(Dial.CONTRAST) ?: 1f, t?.ratio(Dial.SHINE) ?: 1f)
             shader.setFloatUniform("tint", style.tint.red, style.tint.green, style.tint.blue, style.tintAmount)
             slice.renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "photo").asComposeRenderEffect()
             onDrawBehind {
@@ -100,6 +104,8 @@ private const val PHOTO_LENS = """
 uniform shader photo;
 uniform float4 box;
 uniform float2 optics;
+uniform float4 lens;
+uniform float4 grade;
 uniform float4 tint;
 
 float distanceToLens(float2 p) {
@@ -121,9 +127,10 @@ half4 main(float2 p) {
     float t = pow(clamp(-d / bevel, 0.00001, 1.0), 1.0 / 1.4);
     float h = sqrt(max(1.0 - (1.0-t)*(1.0-t), 0.0));
     float edge = 1.0 - smoothstep(0.0, bevel * 0.35, -d);
-    float2 q = c + local / (1.0 + 0.065 * scale * h);
-    float2 bend = -dir * (39.0 * scale * unitPx * pow(max(edge, 0.00001), 1.6));
-    float2 split = bend * 0.042 * scale;
+    if (lens.w != 12.0) edge = 1.0 - smoothstep(0.0,max(0.001,lens.w * box.w),-d);
+    float2 q = c + local / (1.0 + 0.065 * lens.x * scale * h);
+    float2 bend = -dir * (39.0 * lens.x * scale * unitPx * pow(max(edge, 0.00001), 1.6));
+    float2 split = bend * 0.042 * lens.y * scale;
     float2 pos = clamp(q + bend, float2(0.5), box.xy - 0.5);
     float3 rgb = float3(photo.eval(clamp(pos + split, float2(0.5), box.xy - 0.5)).r,
                         photo.eval(pos).g,
@@ -134,14 +141,14 @@ half4 main(float2 p) {
         soft += float3(photo.eval(clamp(pos + off * box.w * 2.0, float2(0.5), box.xy - 0.5)).rgb);
     }
     float clarity = optics.x - 0.62;
-    rgb = mix(rgb, soft * 0.25, mix(0.09, 0.28, pow(max(edge, 0.00001), 1.3)) - clarity * 0.18);
+    rgb = mix(rgb, soft * 0.25, mix(mix(0.09, 0.28, pow(max(edge, 0.00001), 1.3)) - clarity * 0.18,1.0,lens.z));
     float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
-    rgb = max(mix(float3(luma), rgb, 1.26), 0.0);
+    rgb = max(mix(float3(luma), rgb, 1.26 * grade.x), 0.0);
     float amt = tint.a * mix(0.92, 0.62, (optics.y - 0.15) / 0.70) * (1.0 - clarity);
-    rgb = mix(rgb, tint.rgb, amt);
+    rgb = ((mix(rgb, tint.rgb, amt)-0.5)*grade.z+0.5)*grade.y;
     float key = abs(dir.x + dir.y);
     float lip = max(-d, 0.0) / (1.22 * box.w * sqrt(max(1.0, key)));
-    float shine = (0.36 + 0.24 * scale) * pow(min(1.0, key), 1.5) * (1.0 - pow(clamp(lip, 0.00001, 1.0), 1.5));
+    float shine = grade.w * (0.36 + 0.24 * scale) * pow(min(1.0, key), 1.5) * (1.0 - pow(clamp(lip, 0.00001, 1.0), 1.5));
     return half4(half3(clamp(mix(rgb, float3(1.0), shine), 0.0, 1.0)), 1.0);
 }
 """

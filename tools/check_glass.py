@@ -84,10 +84,13 @@ def texture(unit, pixels):
     gl.glTexImage2D(0x0DE1, 0, 0x8058, pixels.shape[1], pixels.shape[0], 0, 0x1908, 0x1401, P(pixels.ctypes.data))
 
 
-def render(prog, batches, reference=False, clarity=.62, preview=(0,0,W,H), clip=None, strength=.45):
+def render(prog, batches, reference=False, clarity=.62, preview=(0,0,W,H), clip=None, strength=.45, profile=None):
     gl.glUseProgram(prog)
     def loc(name):
         return gl.glGetUniformLocation(prog, name.encode())
+    if not reference:
+        for name, values in zip(("uLens","uBevel","uTone","uLight","uFrom"),profile or [(0,0,0,0)]):
+            gl.glUniform4fv(loc(name),1,floats(*values))
     for unit, name in enumerate(['uScene','uBlur']):
         gl.glUniform1i(loc(name), unit)
     for name, value in [('uDensity',1),('uRefraction',1),('uMerge',6),('uAmbientDim',.42),
@@ -133,6 +136,17 @@ def check():
     boxes = [(27,42,116,36,18), (191,40,40,40,20), (249,40,40,40,20),
              (18,110,284,152,26), (23,305,274,52,26), (37,392,54,54,14), (218,392,50,50,25)]
     fixed = render(new, [boxes])
+    defaults = [(1,.62,0,1),(12,1,1,1),(1,1,1,0),(1,np.pi/4,0,0),(0,0,0,0)]
+    classic = render(new,[boxes],profile=defaults)
+    assert np.abs(classic-fixed).max() <= 1
+    for index, param in enumerate([(1,.90,.85,1.7),(21,3,.1,2),(.45,.72,.80,1),(0,0,1,1),(.7,.1,.8,.65)]):
+        profile = defaults.copy()
+        profile[index]=param
+        changed = render(new,[boxes],profile=profile)
+        assert np.count_nonzero(changed!=fixed)>100
+        assert np.array_equal(changed[:4],fixed[:4])
+    assert np.array_equal(render(new,[boxes]),fixed)
+    print("Custom optics, bevel, tone, highlights, tint and reset: OK")
     if len(sys.argv) == 2:
         author = program(Path(sys.argv[1]))
         original = render(author, [boxes], reference=True)

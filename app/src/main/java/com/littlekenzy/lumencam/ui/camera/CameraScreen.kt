@@ -1,5 +1,6 @@
 package com.littlekenzy.lumencam.ui.camera
 
+import com.littlekenzy.lumencam.designsystem.glass.*
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.OrientationEventListener
@@ -234,6 +235,7 @@ private fun CameraScreen(
     // ---- liquid glass registry -> GL composite ------------------------------------------
     val registry = remember { GlassRegistry() }
     val surfaceOrigin = remember { mutableStateOf(Offset.Zero) }
+    val scheme = androidx.compose.runtime.rememberUpdatedState(LocalScheme.current)
     LaunchedEffect(registry, vm) {
         vm.renderer.setGlassTint(GlassTint.DARK)
         snapshotFlow {
@@ -244,7 +246,7 @@ private fun CameraScreen(
                 GlassRegion(
                     left = b.left - origin.x, top = b.top - origin.y,
                     width = b.width, height = b.height, cornerRadius = lens.cornerRadiusPx,
-                    layer = lens.layer,
+                    layer = lens.layer, tune = scheme.value.forZone(lens.zone),
                     clipLeft = v.left - origin.x, clipTop = v.top - origin.y,
                     clipRight = v.right - origin.x, clipBottom = v.bottom - origin.y,
                 )
@@ -467,6 +469,7 @@ private fun CameraScreen(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxSize(),
             )
 
+            if (LocalBook.current.editing) GlassStudio(LocalBook.current)
             val session = state.session
             if (rendererError != null || (session is CameraSessionState.Error && !session.recoverable) ||
                 (state.profile != null && state.profile?.lenses.isNullOrEmpty())
@@ -635,10 +638,13 @@ private fun TopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        GlassArea(Zone.TL) {
         SpecPill(specPillText(state), modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp), onClick = {
             // 点参数胶囊：视频模式切帧率，照片模式切画幅
             if (state.mode == CaptureMode.VIDEO) onVideoFps() else onAspect()
         })
+        }
+        GlassArea(Zone.TR) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (state.mode == CaptureMode.PHOTO) {
                 // 实况钮常驻照片模式（参考图三颗钮都在）；自绘点阵环图标
@@ -675,7 +681,8 @@ private fun TopBar(
                 onClick = onToggleGridQuick,
             )
             RoundGlassButton(Icons.Rounded.Settings, "设置", glassKey = "tb-set", onClick = onSettings)
-        }
+        }}
+
     }
 }
 
@@ -722,12 +729,15 @@ private fun BottomControls(
 
         // The same toolbar moves into the card when a panel opens.
         if (!state.isRecording && !state.showZoomSlider) {
-            CardFunctionRow(vm, state, iconRotation, onOpenLutStudio)
+            GlassArea(Zone.ITEM) {
+        CardFunctionRow(vm, state, iconRotation, onOpenLutStudio)}
+
         }
 
         // 变焦滑动条（用户要求保留：双指变焦 + 点档位展开的 100× 对数滑条）
 
         // Expandable Liquid Glass 100× Logarithmic Zoom Slider (opens when tapping active zoom chip).
+        GlassArea(Zone.ZOOM) {
         val minZoom = state.minZoom
         val maxZoom = state.maxZoom
         AnimatedVisibility(
@@ -814,6 +824,8 @@ private fun BottomControls(
             )
         }
 
+        }
+        GlassArea(Zone.MODE) {
         // 图1 模式条：视频/照片（选中黄字+胶囊）；右侧镜像(黄=开)与闪光灯圆钮
         if (!state.isRecording) {
             Row(
@@ -869,6 +881,7 @@ private fun BottomControls(
             }
         }
 
+        }
         // 图1 底部：相册缩略图 / 快门 / 面板入口 + 切换镜头
         // 融合 3.11.1：卡片展开时主底栏收起（快门/翻转/模式选择由 CameraCardLayer 接管）
         Row(
@@ -878,7 +891,8 @@ private fun BottomControls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            GlassArea(Zone.BL) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (state.isRecording) {
                     val paused = (state.recording as? RecordingState.Recording)?.paused == true
                     GlassIconButton(
@@ -890,7 +904,9 @@ private fun BottomControls(
                     GalleryThumb(state.lastMedia?.uri, iconRotation, onOpenGallery)
                 }
             }
-            ShutterButton(
+            }
+        GlassArea(Zone.SHUTTER) {
+        ShutterButton(
                 visual = when {
                     state.isRecording -> ShutterVisual.RECORDING
                     state.mode.isVideo -> ShutterVisual.VIDEO
@@ -907,7 +923,9 @@ private fun BottomControls(
                     else -> "拍照，长按连拍。"
                 },
             )
-            Row(
+            }
+        GlassArea(Zone.BR) {
+        Row(
                 Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
@@ -921,7 +939,8 @@ private fun BottomControls(
                     Icons.Rounded.Cameraswitch, "切换镜头", vm::onFlip, size = 46.dp,
                     iconRotation = iconRotation, glassKey = "flip", enabled = state.canFlip && !state.isRecording,
                 )
-            }
+            }}
+
         }
     }
 }

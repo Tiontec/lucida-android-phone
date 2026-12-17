@@ -13,6 +13,7 @@ data class GlassRegion(
     val clipTop: Float = top,
     val clipRight: Float = left + width,
     val clipBottom: Float = top + height,
+    val tune: com.littlekenzy.lumencam.domain.model.GlassTune? = null,
 )
 
 /** Viewfinder rectangle inside the full-screen render surface (px, top-left origin). */

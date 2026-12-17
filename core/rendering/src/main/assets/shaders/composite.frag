@@ -26,6 +26,8 @@ uniform float uRefraction;    // 0 = explicitly disabled, 1 = full Liquid Glass 
 uniform float uMerge;         // COHESION smooth-min radius (px) for nearby controls
 uniform vec4 uGlassTint;      // rgb tint + amount
 uniform float uReflectivity;  // 0.15..0.85 (default 0.45 = 1.0x reference optics)
+uniform vec4 uLens, uBevel, uTone, uLight, uFrom;
+uniform vec3 uTo;
 uniform float uGlassOpacity; // 0.62 = original Lumen material
 uniform float uDensity;       // display density (px per dp) for resolution-independent optics
 uniform float uAmbientDim;    // brightness of the letterbox backdrop
@@ -179,7 +181,8 @@ void main() {
 
         // Early-exit outside shadow envelope (~28 dp) so viewfinder pixels outside glass cost almost nothing.
         if (d < 28.0 * dens) {
-            float refl = clamp(uReflectivity, 0.15, 0.85);
+            bool customLens = uLens.x > 0.5;
+            float refl = clamp(customLens ? 0.45 : uReflectivity, 0.15, 0.85);
             // At default 0.45, reflScale ≈ 1.0 (exact bilalgursen/liquid-glass v3.2 baseline).
             float reflScale = mix(0.62, 1.48, (refl - 0.15) / 0.70);
 
@@ -199,6 +202,7 @@ void main() {
                 float shNear = 1.0 - smoothstep(-6.0, shadowSoft, dNear);
                 float shFar  = 1.0 - smoothstep(-10.0, shadowSoft * 1.5, dFar);
                 float sh = clamp((shNear + shFar) * 0.13 * vFade * outside, 0.0, 0.55);
+                if (customLens) sh *= uLight.x;
                 coverage = 1.0 - dimF(1.0 - sh);
             }
 
@@ -224,17 +228,19 @@ void main() {
                 float edge = 1.0 - smoothstep(0.0, bevelUnits * 0.35, -dUnits);
 
                 // Preserve the reference material at the app's existing default.
-                float clarity = clamp(uGlassOpacity, 0.0, 1.0) - 0.62;
+                if (customLens && uBevel.x != 12.0) edge = 1.0 - smoothstep(0.0, max(0.001, uBevel.x * dens), -d);
+                float clarity = clamp(customLens ? uLens.y : uGlassOpacity, 0.0, 1.0) - 0.62;
                 vec3 glass;
                 if (uRefraction > 0.5) {
                     // Subtle center magnification + smooth inward edge bend (engine.ts lines 1410-1412).
                     float refractPx = (39.0 * reflScale) * unitPx;
                     float mag = 0.065 * reflScale;
+                    if (customLens) { refractPx *= uLens.w; mag *= uLens.w; }
                     vec2 magnifiedPx = bestCenter + localPx / (mag * h + 1.0);
                     vec2 bendPx = -dir * refractPx * pow(max(edge, 1e-5), 1.6);
 
                     // Subtle optical 3-tap RGB dispersion (uDisp = 0.12 -> split = 0.042, scaled cleanly).
-                    float split = 0.12 * 0.35 * reflScale;
+                    float split = 0.12 * 0.35 * reflScale * (customLens ? uBevel.y : 1.0);
                     vec3 sharpRgb = vec3(
                         sampleSharp(magnifiedPx + bendPx * (1.0 + split)).r,
                         sampleSharp(magnifiedPx + bendPx).g,
@@ -243,6 +249,7 @@ void main() {
                     vec3 soft = sampleBlurred(magnifiedPx + bendPx);
                     // Crystal-clear center (0.09 softness) smoothly transitioning to frosted rim (0.28).
                     float blurMix = mix(0.09, 0.28, pow(max(edge, 1e-5), 1.3));
+                    if (customLens) blurMix = mix(blurMix, 1.0 + clarity * 0.18, uLens.z);
                     glass = mix(sharpRgb, soft, clamp(blurMix - clarity * 0.18, 0.0, 1.0));
 
                     // Subtle vibrancy lift (inspired by GlassCard's saturation = 1.5, calibrated for live camera).
@@ -278,6 +285,7 @@ void main() {
                 float fresnel = pow(clamp(1.0 - normal.z, 0.0, 1.0), 6.0);
                 float deviceUnit = 1.0 / max(unitPx, 0.05);
                 float rimW = max(deviceUnit * 1.1, 1.0);
+                if (customLens) rimW *= max(0.001, uBevel.w);
                 float rimLine = 1.0 - smoothstep(0.0, rimW * 1.6, abs(dUnits + rimW * 1.8));
                 float fall = exp(-(lyUnits / 30.0) * (lyUnits / 30.0));
                 float studio = right * right * fall * 0.9 + down * down * 0.2 + left * left * 0.55;
@@ -291,7 +299,7 @@ void main() {
                 vec3 rimCol = mix(vec3(1.0), bounce, down * 0.6);
                 rimCol = mix(rimCol, bounce * 0.6, left * 0.85);
 
-                glass += rimCol * (rimLine * studio * (0.55 * reflScale) + fresnel * right * (0.045 * reflScale));
+                glass += (customLens ? uBevel.z : 1.0) * rimCol * (rimLine * studio * (0.55 * reflScale) + fresnel * right * (0.045 * reflScale));
 
                 // Subtle outer rim neighbor color lift (MIRROR band, toned for live video).
                 float into = clamp(-dUnits / max(bevelUnits * 0.58, 1.0), 0.0, 1.0);
@@ -303,10 +311,20 @@ void main() {
 
                 // Glisse / iOS diagonal bezel rim shine (engine.ts lines 1590-1594): crisp 1.22 dp specular lip.
                 float toLight = abs(dir.x + dir.y);
-                float along = max(-d, 0.0) / (1.22 * dens * sqrt(max(1.0, toLight)));
+                float shineGain = 1.0;
+                if (customLens) {
+                    float angle = uLight.y + uLight.z * uLight.w * 2.094395;
+                    toLight = abs(dot(dir,vec2(cos(angle),sin(angle)))) * 1.414214;
+                    shineGain = uBevel.z * step(0.001, uBevel.w);
+                    glass = mix(vec3(luminance(glass)),glass,uTone.x);
+                    glass = ((glass-0.5)*uTone.z+0.5)*uTone.y;
+                    glass = mix(glass,mix(uFrom.rgb,uTo,clamp(0.5+(nx+ny)*0.25,0.0,1.0)),uFrom.a);
+                    glass *= 1.0 - uTone.w * smoothstep(0.45,0.94,luminance(glass))*0.54;
+                }
+                float along = max(-d, 0.0) / (1.22 * (customLens ? max(0.001,uBevel.w) : 1.0) * dens * sqrt(max(1.0, toLight)));
                 if (along < 1.0) {
                     float bezelShine = (0.36 + 0.24 * reflScale) * pow(min(1.0, toLight), 1.5) * (1.0 - pow(max(along, 1e-5), 1.5));
-                    glass = mix(glass, vec3(1.0), clamp(bezelShine, 0.0, 0.85));
+                    glass = mix(glass, vec3(1.0), clamp(shineGain * bezelShine, 0.0, 0.85));
                 }
 
                 float aa = 1.0 - smoothstep(-1.0, 1.0, d);

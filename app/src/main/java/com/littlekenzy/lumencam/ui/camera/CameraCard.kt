@@ -1,5 +1,7 @@
 package com.littlekenzy.lumencam.ui.camera
 
+import com.littlekenzy.lumencam.domain.model.Dial
+import com.littlekenzy.lumencam.designsystem.glass.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -90,6 +92,9 @@ fun CameraCardLayer(
     onOpenLiveToVideo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val panelTune=LocalScheme.current.forZone(Zone.PANEL)
+    val motion=panelTune?.get(Dial.MOTION) ?: 0
+    val duration=(CARD_IN_MS/(panelTune?.ratio(Dial.SPEED) ?: 1f)).toInt()
     val reduceMotion = rememberReduceMotion()
     // 收回动画期间 state.panel 已经变成 NONE，需要保留最后打开的面板，否则卡片内容会在收回时瞬间变空
     var lastPanel by remember { mutableStateOf(state.panel) }
@@ -112,20 +117,21 @@ fun CameraCardLayer(
         AnimatedVisibility(
             visibleState = visibility,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = if (reduceMotion) {
+            enter = if(motion==2) androidx.compose.animation.EnterTransition.None else if(motion==1 && !reduceMotion) fadeIn(tween(duration)) else if (reduceMotion) {
                 fadeIn(tween(120))
             } else {
-                slideInVertically(animationSpec = tween(CARD_IN_MS, easing = CardMotion)) { it } +
-                    fadeIn(tween(CARD_IN_MS / 2))
+                slideInVertically(animationSpec = tween(duration, easing = CardMotion)) { it } +
+                    fadeIn(tween(duration / 2))
             },
-            exit = if (reduceMotion) {
+            exit = if(motion==2) androidx.compose.animation.ExitTransition.None else if(motion==1 && !reduceMotion) fadeOut(tween(duration)) else if (reduceMotion) {
                 fadeOut(tween(100))
             } else {
-                slideOutVertically(animationSpec = tween(CARD_OUT_MS, easing = CardMotion)) { it } +
-                    fadeOut(tween(CARD_OUT_MS / 2))
+                slideOutVertically(animationSpec = tween(duration, easing = CardMotion)) { it } +
+                    fadeOut(tween(duration / 2))
             },
         ) {
-            GlassLayer {
+            GlassArea(Zone.PANEL) {
+        GlassLayer {
                 CameraCardContent(
                     vm = vm,
                     state = state,
@@ -136,7 +142,8 @@ fun CameraCardLayer(
                     onOpenLutStudio = onOpenLutStudio,
                     onOpenLiveToVideo = onOpenLiveToVideo,
                 )
-            }
+            }}
+
         }
     }
 }
@@ -162,6 +169,7 @@ private fun CameraCardContent(
         overGpuGlass = true,
         contentPadding = PaddingValues(12.dp),
     ) {
+        GlassArea(Zone.ITEM) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -181,7 +189,8 @@ private fun CameraCardContent(
                 Spacer(Modifier.width(8.dp))
                 CardControlColumn(vm = vm, state = state, iconRotation = iconRotation)
             }
-            CardModeBar(vm = vm, state = state)
+            }
+        GlassArea(Zone.MODE) { CardModeBar(vm = vm, state = state) }
         }
     }
 }
@@ -363,7 +372,7 @@ private fun CardControlColumn(vm: CameraViewModel, state: CameraUiState, iconRot
             glassKey = "card-flip",
             enabled = state.canFlip && !state.isRecording,
         )
-        ShutterButton(
+        GlassArea(Zone.SHUTTER) { ShutterButton(
             visual = when {
                 state.isRecording -> ShutterVisual.RECORDING
                 state.mode.isVideo -> ShutterVisual.VIDEO
@@ -379,7 +388,7 @@ private fun CardControlColumn(vm: CameraViewModel, state: CameraUiState, iconRot
                 state.mode.isVideo -> "开始录制"
                 else -> "拍照，长按连拍。"
             },
-        )
+        ) }
     }
 }
 

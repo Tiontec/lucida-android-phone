@@ -1,5 +1,6 @@
 package com.littlekenzy.lumencam.ui.settings
 
+import com.littlekenzy.lumencam.designsystem.glass.*
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -206,38 +207,13 @@ fun SettingsScreen(
                     SegChip("浅色", s.themeMode == ThemeMode.LIGHT, onClick = { vm.update { it.copy(themeMode = ThemeMode.LIGHT) }; Unit })
                     SegChip("深色", s.themeMode == ThemeMode.DARK, onClick = { vm.update { it.copy(themeMode = ThemeMode.DARK) }; Unit })
                 }
+                val book = LocalBook.current
+                val dark = com.littlekenzy.lumencam.designsystem.theme.LocalGlassStyle.current.isDark
                 SettingsRow(
-                    title = "液态玻璃透明度",
-                    subtitle = "玻璃面板的通透程度：越透明越能透出背后的画面",
+                    title = "液态玻璃",
+                    subtitle = "实时取景预览 · 分区调节 · 个人方案",
                     leading = Icons.Rounded.Extension,
-                )
-                Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SegChip("低", s.glassOpacity < 0.5f, onClick = { vm.update { it.copy(glassOpacity = 0.35f) }; Unit })
-                    SegChip("中", s.glassOpacity >= 0.5f && s.glassOpacity < 0.85f, onClick = { vm.update { it.copy(glassOpacity = 0.62f) }; Unit })
-                    SegChip("高", s.glassOpacity >= 0.85f, onClick = { vm.update { it.copy(glassOpacity = 1.0f) }; Unit })
-                }
-                androidx.compose.material3.Slider(
-                    value = s.glassOpacity,
-                    onValueChange = { v -> vm.update { it.copy(glassOpacity = v.coerceIn(0f, 1f)) } },
-                    valueRange = 0f..1f,
-                    modifier = Modifier.padding(bottom = 10.dp),
-                )
-                SettingsRow(
-                    title = "玻璃质感（折射强度）",
-                    subtitle = "调节边缘弯折和反光。原版参数为透明度 62%、折射强度 45%。",
-                    leading = Icons.Rounded.Extension,
-                )
-                androidx.compose.material3.Slider(
-                    value = s.glassReflectivity,
-                    onValueChange = { v -> vm.update { it.copy(glassReflectivity = v.coerceIn(0.15f, 0.85f)) } },
-                    valueRange = 0.15f..0.85f,
-                    modifier = Modifier.padding(bottom = 10.dp),
-                )
-                GlassChip(
-                    text = "恢复原版玻璃",
-                    selected = false,
-                    onClick = { vm.update { it.copy(glassOpacity = 0.62f, glassReflectivity = 0.45f) } },
-                    overGpuGlass = false,
+                    trailing = { GlassChip("自定义",false,{ book.open(dark); onBack() },overGpuGlass=false) },
                 )
             }
             SettingsGroupCard {

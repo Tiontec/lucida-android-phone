@@ -1,5 +1,6 @@
 package com.littlekenzy.lumencam.rendering.pipeline
 
+import com.littlekenzy.lumencam.domain.model.Dial
 import android.content.Context
 import android.graphics.SurfaceTexture
 import android.opengl.EGLSurface
@@ -807,6 +808,17 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
                     val y1 = batch.bottom.coerceIn(0, windowH)
                     if (x1 <= x0 || y1 <= y0) continue
                     GLES30.glScissor(x0, windowH - y1, x1 - x0, y1 - y0)
+                    val t = batch.tune
+                    if (t == null) {
+                        GLES30.glUniform4f(u["uLens"], 0f, 0f, 0f, 0f)
+                    } else {
+                        GLES30.glUniform4f(u["uLens"], 1f, t.ratio(Dial.CLEAR), t.ratio(Dial.BLUR), t.ratio(Dial.BEND))
+                        GLES30.glUniform4f(u["uBevel"], t[Dial.EDGE].toFloat(), t[Dial.SPLIT]/25f, t.ratio(Dial.SHINE), t.ratio(Dial.WIDTH))
+                        GLES30.glUniform4f(u["uTone"], t.ratio(Dial.SAT), t.ratio(Dial.LIGHT), t.ratio(Dial.CONTRAST), t[Dial.AUTO].toFloat())
+                        GLES30.glUniform4f(u["uLight"], t.ratio(Dial.SHADOW), t[Dial.ANGLE]*0.017453293f, t.ratio(Dial.FLOW), (SystemClock.uptimeMillis()%60000L)/1000f)
+                        GLES30.glUniform4f(u["uFrom"], (t.start shr 16)/255f, ((t.start shr 8) and 255)/255f, (t.start and 255)/255f, t.ratio(Dial.TINT))
+                        GLES30.glUniform3f(u["uTo"], (t.end shr 16)/255f, ((t.end shr 8) and 255)/255f, (t.end and 255)/255f)
+                    }
                     GLES30.glUniform4fv(u["uRects[0]"], batch.count, batch.rects, 0)
                     GLES30.glUniform1fv(u["uRadii[0]"], batch.count, batch.radii, 0)
                     GLES30.glUniform1i(u["uRectCount"], batch.count)

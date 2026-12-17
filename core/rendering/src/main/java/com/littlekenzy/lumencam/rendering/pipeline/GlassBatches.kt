@@ -9,6 +9,7 @@ internal const val GLASS_BATCH_SIZE = 10
 
 internal class GlassBatch(row: List<GlassRegion>, margin: Float) {
     val count = row.size
+    val tune = row.first().tune
     val rects = FloatArray(count * 4)
     val radii = FloatArray(count)
 
@@ -54,7 +55,7 @@ internal fun glassBatchesFor(regions: List<GlassRegion>, density: Float): List<G
         val clipped = g.clipLeft > g.left + 0.5f || g.clipTop > g.top + 0.5f ||
             g.clipRight < g.left + g.width - 0.5f || g.clipBottom < g.top + g.height - 0.5f
         if (clipped || row.size == GLASS_BATCH_SIZE ||
-            (row.isNotEmpty() && (row.first().layer != g.layer || g.top > bottom + 6f * density))
+            (row.isNotEmpty() && (row.first().tune != g.tune || row.first().layer != g.layer || g.top > bottom + 6f * density))
         ) flush()
         row.add(g)
         bottom = maxOf(bottom, g.top + g.height)

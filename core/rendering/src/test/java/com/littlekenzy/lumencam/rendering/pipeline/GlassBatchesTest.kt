@@ -8,6 +8,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GlassBatchesTest {
+    @Test fun independentStylesSplitBatches() {
+        val box = GlassRegion(0f,0f,30f,30f,12f)
+        val custom = box.copy(tune=com.littlekenzy.lumencam.domain.model.GlassTune())
+        assertEquals(2,glassBatchesFor(listOf(box,custom),1f).size)
+        assertEquals(1,glassBatchesFor(listOf(custom,custom),1f).size)
+    }
+
     @Test fun noScreenWideCapAndBuffersAgree() {
         val regions = List(37) { GlassRegion(50f * it, 50f, 42f, 42f, 21f) }
         val batches = glassBatchesFor(regions.reversed(), 1f)

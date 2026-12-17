@@ -1,5 +1,7 @@
 package com.littlekenzy.lumencam.designsystem.components
 
+import com.littlekenzy.lumencam.domain.model.Dial
+import com.littlekenzy.lumencam.designsystem.glass.*
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -85,8 +87,8 @@ fun ShutterButton(
     val pressed = remember { androidx.compose.runtime.mutableStateOf(false) }
 
     val scaleState = animateFloatAsState(
-        targetValue = if (pressed.value) 0.93f else 1f,
-        animationSpec = if (reduceMotion) snap() else liquidJellySpring(),
+        targetValue = if (pressed.value) 1f-0.07f*glassTune().ratio(Dial.PRESS) else 1f,
+        animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.spring(dampingRatio=1f-0.4f*glassTune().ratio(Dial.SPRING),stiffness=256f*glassTune().ratio(Dial.SPEED)*glassTune().ratio(Dial.SPEED)),
         label = "shutterScale",
     )
     val ringBrush = remember {
@@ -102,12 +104,12 @@ fun ShutterButton(
             ShutterVisual.BUSY -> 48.dp
             else -> 58.dp
         },
-        animationSpec = if (reduceMotion) snap() else liquidJellySpring(),
+        animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.spring(dampingRatio=1f-0.4f*glassTune().ratio(Dial.SPRING),stiffness=256f*glassTune().ratio(Dial.SPEED)*glassTune().ratio(Dial.SPEED)),
         label = "inner",
     )
     val corner by animateDpAsState(
         targetValue = if (visual == ShutterVisual.RECORDING) 8.dp else 29.dp,
-        animationSpec = if (reduceMotion) snap() else liquidJellySpring(),
+        animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.spring(dampingRatio=1f-0.4f*glassTune().ratio(Dial.SPRING),stiffness=256f*glassTune().ratio(Dial.SPEED)*glassTune().ratio(Dial.SPEED)),
         label = "corner",
     )
     val color by animateColorAsState(
@@ -194,8 +196,8 @@ fun GlassIconButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scaleState = animateFloatAsState(
-        targetValue = if (pressed) 1.06f else 1f,
-        animationSpec = if (reduceMotion) snap() else liquidJellySpring(),
+        targetValue = if (pressed) 1f+0.06f*glassTune().ratio(Dial.PRESS) else 1f,
+        animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.spring(dampingRatio=1f-0.4f*glassTune().ratio(Dial.SPRING),stiffness=256f*glassTune().ratio(Dial.SPEED)*glassTune().ratio(Dial.SPEED)),
         label = "btn",
     )
     Box(
@@ -238,8 +240,8 @@ fun GlassChip(
     val style = LocalGlassStyle.current
     val reduceMotion = rememberReduceMotion()
     val scaleState = animateFloatAsState(
-        targetValue = if (selected) 1.05f else 1f,
-        animationSpec = if (reduceMotion) snap() else liquidJellySpring(),
+        targetValue = if (selected) 1f+0.05f*glassTune().ratio(Dial.PRESS) else 1f,
+        animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.spring(dampingRatio=1f-0.4f*glassTune().ratio(Dial.SPRING),stiffness=256f*glassTune().ratio(Dial.SPEED)*glassTune().ratio(Dial.SPEED)),
         label = "chip",
     )
     Box(
