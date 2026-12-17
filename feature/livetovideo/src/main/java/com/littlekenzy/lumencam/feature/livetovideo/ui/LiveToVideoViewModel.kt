@@ -377,7 +377,7 @@ class LiveToVideoViewModel @Inject constructor(
                     sources = recap.sources,
                     projectName = "自动回顾（${recap.sources.size} 个片段）",
                     settings = it.settings.copy(targetDurationSec = recap.proposedDurationSec),
-                    statusBanner = "自动回顾已生成 · ${recap.sources.size} Live Photos · ${"%.0f".format(recap.proposedDurationSec)} s",
+                    statusBanner = "自动回顾已生成 · ${recap.sources.size} 张实况照片 · ${"%.0f".format(recap.proposedDurationSec)} 秒",
                 )
             }
             replanAndRefreshPreview()

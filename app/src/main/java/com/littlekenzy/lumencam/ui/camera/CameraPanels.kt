@@ -125,7 +125,7 @@ fun FilterPanel(
                 GlassChip("胶片", selectedTab == "CREATIVE", { selectedTab = "CREATIVE" })
                 GlassChip("常用", selectedTab == "MOST_USED", { selectedTab = "MOST_USED" })
                 GlassChip("模板", selectedTab == "TEMPLATES", { selectedTab = "TEMPLATES" })
-                GlassChip("LUTs (${importedLuts.size})", selectedTab == "LUTS", { selectedTab = "LUTS" })
+                GlassChip("已导入 LUT（${importedLuts.size}）", selectedTab == "LUTS", { selectedTab = "LUTS" })
                 GlassChip("LUT 创意工坊", false, onOpenLutStudio, contentDescription = "打开 LUT 创意工坊")
             }
 
@@ -390,7 +390,7 @@ fun ProPanel(
                 AutoRow("WB", manual.whiteBalanceKelvin == null, onAuto = { onManual(manual.copy(whiteBalanceKelvin = null)) }) {
                     LabeledSlider(
                         "白平衡", k.toFloat(), { onManual(manual.copy(whiteBalanceKelvin = (it / 100).roundToInt() * 100)) },
-                        if (manual.whiteBalanceKelvin == null) "AWB" else "${k}K", range = 2000f..10000f,
+                        if (manual.whiteBalanceKelvin == null) "自动白平衡" else "${k}K", range = 2000f..10000f,
                     )
                 }
             }

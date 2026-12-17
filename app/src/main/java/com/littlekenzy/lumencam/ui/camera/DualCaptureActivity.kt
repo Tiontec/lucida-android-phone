@@ -46,6 +46,7 @@ class DualCaptureActivity : ComponentActivity() {
     private var recording: Recording? = null
     private var currentSession = 0
     private var ownsCamera = false
+    private var boundCameras = emptyList<androidx.camera.core.Camera>()
     private var frontMain by mutableStateOf(false)
     private var streaming by mutableStateOf(false)
     private var saving by mutableStateOf(false)
@@ -177,7 +178,9 @@ class DualCaptureActivity : ComponentActivity() {
             ownsCamera = true
             capture = video
             val cameras = p.bindToLifecycle(configs).cameras
-            if (cameras.size != 2) return fail("未能同时打开两个摄像头。")
+            // A composited front/back pair is exposed as one logical Camera by CameraX.
+            if (cameras.isEmpty() || !p.isConcurrentCameraModeOn) return fail("未能同时打开两个摄像头。")
+            boundCameras = cameras
             cameras.forEach { camera ->
                 camera.cameraInfo.cameraState.observe(this) { state ->
                     if (session == currentSession && state.error != null) {
@@ -271,6 +274,8 @@ class DualCaptureActivity : ComponentActivity() {
         stopVideo()
         streaming = false
         capture = null
+        boundCameras.forEach { it.cameraInfo.cameraState.removeObservers(this) }
+        boundCameras = emptyList()
         if (ownsCamera) provider?.unbindAll()
         ownsCamera = false
     }

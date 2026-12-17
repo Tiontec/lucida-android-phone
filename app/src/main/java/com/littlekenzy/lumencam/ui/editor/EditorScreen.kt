@@ -176,7 +176,7 @@ fun EditorScreen(
                                 GlassChip(a.label, a == state.cropAspect, { vm.setCropAspect(a, imgAspect) }, overGpuGlass = false, contentDescription = "裁剪 ${a.label}")
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             GlassIconButton(Icons.Rounded.RotateRight, "旋转 90 度", vm::rotate, overGpuGlass = false)
                             GlassIconButton(Icons.Rounded.Crop, "重置裁剪", { vm.setCrop(listOf(0f, 0f, 1f, 1f)) }, overGpuGlass = false)
                             state.item?.uri?.let { uri ->

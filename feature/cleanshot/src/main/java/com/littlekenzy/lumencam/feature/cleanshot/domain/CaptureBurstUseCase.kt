@@ -90,7 +90,7 @@ class CaptureBurstUseCase(
                     elapsedMs = 0L,
                     maxDurationMs = budget.maxDurationSec * 1000L,
                     statusText = if (throttled) {
-                        "Device warm/low battery — using lower resolution. Hold steady."
+                        "设备过热或电量较低，已降低分辨率，请保持稳定。"
                     } else {
                         "请保持稳定，移动的人物会被移除。"
                     },
@@ -153,8 +153,8 @@ class CaptureBurstUseCase(
                 val shaking = tripodDetector.isMovingTooMuch
                 val statusMsg = when {
                     shaking -> "请保持手机稳定"
-                    onTripod -> "Tripod detected · ${frameIdx}/${activeBudget.targetFrames} frames"
-                    else -> "Capturing ${frameIdx}/${activeBudget.targetFrames} · ${(cleanFrac * 100).toInt()}% clean"
+                    onTripod -> "已检测到三脚架 · ${frameIdx}/${activeBudget.targetFrames} 帧"
+                    else -> "正在拍摄 ${frameIdx}/${activeBudget.targetFrames} · 已清理 ${(cleanFrac * 100).toInt()}%"
                 }
                 onProgress(
                     CleanShotCaptureProgress(
@@ -180,7 +180,7 @@ class CaptureBurstUseCase(
             }
 
             if (frameStore.size() < 2) {
-                return@withContext Outcome.Failed("Too much movement. Try again and hold the phone steady.")
+                return@withContext Outcome.Failed("画面晃动过大，请握稳手机再试。")
             }
 
             // Processing phase
@@ -192,7 +192,7 @@ class CaptureBurstUseCase(
                     elapsedMs = System.currentTimeMillis() - startMs,
                     maxDurationMs = budget.maxDurationSec * 1000L,
                     cleanBackgroundFraction = 1f,
-                    statusText = "Aligning ${frameStore.size()} frames…",
+                    statusText = "正在对齐 ${frameStore.size()} 帧…",
                 )
             )
 
@@ -200,7 +200,7 @@ class CaptureBurstUseCase(
             val rawFrames = entries.map { frameStore.loadPixels(it) }
             val alignment = alignFrames(rawFrames, targetW, targetH)
             if (alignment.alignedFrames.size < 2 && rawFrames.size >= 3) {
-                return@withContext Outcome.Failed("Too much movement. Try again and hold the phone steady.")
+                return@withContext Outcome.Failed("画面晃动过大，请握稳手机再试。")
             }
 
             onProgress(
@@ -211,7 +211,7 @@ class CaptureBurstUseCase(
                     elapsedMs = System.currentTimeMillis() - startMs,
                     maxDurationMs = budget.maxDurationSec * 1000L,
                     cleanBackgroundFraction = 1f,
-                    statusText = "Removing moving people…",
+                    statusText = "正在移除走动的人物…",
                 )
             )
             val motion = detectMotion(alignment, usePersonSegmentation = true)
@@ -225,7 +225,7 @@ class CaptureBurstUseCase(
                     maxDurationMs = budget.maxDurationSec * 1000L,
                     cleanBackgroundFraction = motion.cleanBackgroundFraction,
                     heatmapGrid = motion.motionHeatmap,
-                    statusText = "Fusing clean background…",
+                    statusText = "正在合成干净背景…",
                 )
             )
             val eraserBudget = EraserTierBudget.resolve(

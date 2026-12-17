@@ -6,6 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VersionComparatorTest {
+    @Test fun manualCheckNeverUsesNotesFromAnOlderRelease() {
+        val release = requireNotNull(GitHubUpdateChecker.parseReleaseJson(
+            """{"tag_name":"android-v4.0.1","body":"## 双摄与相册"}"""
+        ))
+        assertEquals(ManualCheckResult.UpToDate("双摄与相册", false), ManualCheckResult.forRelease(release, "4.0.1"))
+        assertEquals(ManualCheckResult.UpToDate("", true), ManualCheckResult.forRelease(release, "4.0.2"))
+        assertEquals(ManualCheckResult.UpdateFound(release), ManualCheckResult.forRelease(release, "4.0.0"))
+        assertEquals(ManualCheckResult.Unavailable, ManualCheckResult.forRelease(null, "4.0.1"))
+        assertEquals(ManualCheckResult.UpToDate("", false), ManualCheckResult.forRelease(release.copy(releaseNotes = ""), "4.0.1"))
+    }
+
     @Test fun lucidaReleaseSelectsApkAndChineseNotes() {
         assertEquals("https://api.github.com/repos/Tiontec/lucida-android-phone/releases/latest", GitHubUpdateChecker.LATEST_RELEASE_API)
         val url = "https://github.com/Tiontec/lucida-android-phone/releases/download/android-v4.0.1/Lucida.apk"

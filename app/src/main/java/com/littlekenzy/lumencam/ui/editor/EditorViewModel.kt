@@ -85,7 +85,7 @@ class EditorViewModel @Inject constructor(
             }
             _state.update { it.copy(item = item) }
             source = runCatching { media.copyToCache(item.uri) }.getOrElse {
-                _state.update { s -> s.copy(error = "无法打开照片：${it.message}") }
+                _state.update { s -> s.copy(error = "无法打开照片，请检查原图和相册权限。") }
                 return@launch
             }
             _state.map { it.look to it.rotation }
@@ -103,7 +103,7 @@ class EditorViewModel @Inject constructor(
         }.onSuccess { bmp ->
             _state.update { it.copy(preview = bmp.asImageBitmap(), rendering = false) }
         }.onFailure { t ->
-            _state.update { it.copy(rendering = false, error = "预览失败：${t.message}") }
+            _state.update { it.copy(rendering = false, error = "无法生成预览，请换一张照片重试。") }
         }
     }
 
@@ -155,7 +155,7 @@ class EditorViewModel @Inject constructor(
             }.onSuccess {
                 _done.tryEmit("已保存 ${it.displayName}")
             }.onFailure { t ->
-                _state.update { it.copy(error = "导出失败：${t.message}") }
+                _state.update { it.copy(error = "导出失败，请检查存储空间和相册权限。") }
             }
             _state.update { it.copy(exporting = false) }
         }

@@ -425,12 +425,12 @@ fun SettingsScreen(
                 }
                 SettingsRow(
                     title = "帧率",
-                    subtitle = "${s.videoFps} fps",
+                    subtitle = "每秒 ${s.videoFps} 帧",
                     leading = Icons.Rounded.Speed,
                 )
                 Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(24, 30, 60).forEach { fps ->
-                        SegChip("${fps} fps", s.videoFps == fps, onClick = { vm.update { it.copy(videoFps = fps) }; Unit }) }
+                        SegChip("每秒 ${fps} 帧", s.videoFps == fps, onClick = { vm.update { it.copy(videoFps = fps) }; Unit }) }
                     }
                 }
                 SettingsRow(

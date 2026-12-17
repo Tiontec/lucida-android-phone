@@ -17,6 +17,15 @@ sealed interface ManualCheckResult {
     data object Unavailable : ManualCheckResult
     data class UpToDate(val notes: String, val ahead: Boolean) : ManualCheckResult
     data class UpdateFound(val info: AppUpdateInfo) : ManualCheckResult
+
+    companion object {
+        fun forRelease(release: AppUpdateInfo?, currentVersion: String): ManualCheckResult {
+            if (release == null) return Unavailable
+            val order = VersionComparator.compare(release.versionName, currentVersion)
+            return if (order > 0) UpdateFound(release)
+            else UpToDate(if (order == 0) release.releaseNotes else "", order < 0)
+        }
+    }
 }
 
 @HiltViewModel
@@ -35,6 +44,7 @@ class UpdateViewModel @Inject constructor(
     val manualStatus: StateFlow<ManualCheckResult> = _manualStatus.asStateFlow()
 
     private var autoChecked = false
+    private var manualRequested = false
     private var downloadJob: Job? = null
 
     fun checkOnStartup() {
@@ -42,7 +52,7 @@ class UpdateViewModel @Inject constructor(
         autoChecked = true
         viewModelScope.launch {
             val update = checker.checkForUpdate(force = false)
-            if (update != null) {
+            if (update != null && !manualRequested) {
                 _downloadState.value = DownloadState.Idle
                 _pendingUpdate.value = update
             }
@@ -52,6 +62,7 @@ class UpdateViewModel @Inject constructor(
     /** Manual check from Settings: if a newer APK is found, opens dialog & starts in-app download automatically. */
     fun checkManually() {
         if (_manualStatus.value == ManualCheckResult.Checking) return
+        manualRequested = true
         _manualStatus.value = ManualCheckResult.Checking
         viewModelScope.launch {
             val update = try {
@@ -60,19 +71,13 @@ class UpdateViewModel @Inject constructor(
                 _manualStatus.value = ManualCheckResult.Unavailable
                 return@launch
             }
-            if (update == null) {
-                _manualStatus.value = ManualCheckResult.Unavailable
-                return@launch
-            }
-            val order = VersionComparator.compare(update.versionName, com.littlekenzy.lumencam.BuildConfig.VERSION_NAME)
-            if (order > 0) {
-                _pendingUpdate.value = update
-                _manualStatus.value = ManualCheckResult.UpdateFound(update)
-                if (update.apkDownloadUrl != null && _downloadState.value !is DownloadState.Downloading) {
-                    startDownload(update)
+            val result = ManualCheckResult.forRelease(update, com.littlekenzy.lumencam.BuildConfig.VERSION_NAME)
+            _manualStatus.value = result
+            if (result is ManualCheckResult.UpdateFound) {
+                _pendingUpdate.value = result.info
+                if (result.info.apkDownloadUrl != null && _downloadState.value !is DownloadState.Downloading) {
+                    startDownload(result.info)
                 }
-            } else {
-                _manualStatus.value = ManualCheckResult.UpToDate(if (order == 0) update.releaseNotes else "", order < 0)
             }
         }
     }

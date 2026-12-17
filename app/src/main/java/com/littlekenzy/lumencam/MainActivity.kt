@@ -111,12 +111,12 @@ class MainActivity : ComponentActivity() {
                 val unavailable = manualStatus is ManualCheckResult.Unavailable
                 if ((result != null || unavailable) && pendingUpdate == null) {
                     val notes = result?.notes.orEmpty().ifBlank { getString(R.string.installed_changes) }
-                    val heading = when {
-                        unavailable -> "暂时无法检查更新"
-                        result?.ahead == true -> "当前版本领先于公开发行版"
-                        else -> "已是最新版本"
+                    val heading = if (unavailable) "暂时无法检查更新" else "已是最新版本"
+                    val notice = when {
+                        unavailable -> "未能连接到 GitHub 或读取发行信息，暂时无法确认是否有新版本。\n\n"
+                        result?.ahead == true -> "安装版本高于 GitHub 最新正式版，以下为本机版本说明。\n\n"
+                        else -> ""
                     }
-                    val notice = if (unavailable) "未能连接到 GitHub 或读取发行信息，暂时无法确认是否有新版本。\n\n" else ""
                     AlertDialog(
                         onDismissRequest = updateVm::consumeManualStatus,
                         title = { Text(heading) },

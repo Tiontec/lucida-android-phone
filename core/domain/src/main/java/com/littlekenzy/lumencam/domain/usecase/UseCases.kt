@@ -228,7 +228,7 @@ class ExportEditedImageUseCase(
     private val cacheDir: () -> File,
 ) {
     suspend operator fun invoke(source: MediaItem, look: LookState, options: ProcessOptions): SavedMedia {
-        require(source.type == MediaType.PHOTO) { "Only photos can be edited" }
+        require(source.type == MediaType.PHOTO) { "仅支持编辑照片" }
         val input = media.copyToCache(source.uri)
         val now = System.currentTimeMillis()
         val name = "${MediaNames.base(now, prefix = "LUMEN_EDIT_")}.jpg"

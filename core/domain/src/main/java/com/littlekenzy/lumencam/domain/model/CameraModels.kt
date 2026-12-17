@@ -12,10 +12,10 @@ enum class LensFacing { BACK, FRONT, EXTERNAL }
 enum class LensKind(val shortLabel: String) {
     ULTRA_WIDE("0.5×"),
     WIDE("1×"),
-    TELEPHOTO("Tele"),
-    FRONT("Front"),
-    DEPTH("Depth"),
-    EXTERNAL("Ext"),
+    TELEPHOTO("长焦"),
+    FRONT("前置"),
+    DEPTH("景深"),
+    EXTERNAL("外接"),
 }
 
 /**

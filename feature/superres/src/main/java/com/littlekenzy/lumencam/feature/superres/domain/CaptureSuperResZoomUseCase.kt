@@ -132,7 +132,7 @@ class CaptureSuperResZoomUseCase(
                     phase = SuperResPhase.CAPTURING,
                     upscaleFactor = initialBudget.upscaleFactor,
                     digitalZoom = displayZoom,
-                    statusText = "Hold steady · 0/${initialBudget.frameCount}",
+                    statusText = "请保持稳定 · 0/${initialBudget.frameCount}",
                 ),
             )
 
@@ -174,7 +174,7 @@ class CaptureSuperResZoomUseCase(
                         phase = SuperResPhase.CAPTURING,
                         upscaleFactor = initialBudget.upscaleFactor,
                         digitalZoom = displayZoom,
-                        statusText = "Hold steady · ${burstPhotos.size}/${initialBudget.frameCount}",
+                        statusText = "请保持稳定 · ${burstPhotos.size}/${initialBudget.frameCount}",
                     ),
                 )
                 if (i < initialBudget.frameCount - 1 && initialBudget.pacingDelayMs > 0L) {
@@ -280,7 +280,7 @@ class CaptureSuperResZoomUseCase(
                     phase = SuperResPhase.ALIGNING,
                     upscaleFactor = upscale,
                     digitalZoom = displayZoom,
-                    statusText = "Aligning ${burstPhotos.size} frames…",
+                    statusText = "正在对齐 ${burstPhotos.size} 帧…",
                 ),
             )
 
@@ -330,7 +330,7 @@ class CaptureSuperResZoomUseCase(
                     phase = SuperResPhase.FUSING,
                     upscaleFactor = upscale,
                     digitalZoom = displayZoom,
-                    statusText = "Fusing ${frameArrays.size} frames · ${upscale}× SR",
+                    statusText = "正在合成 ${frameArrays.size} 帧 · ${upscale} 倍超分",
                 ),
             )
 
@@ -372,7 +372,7 @@ class CaptureSuperResZoomUseCase(
                     phase = SuperResPhase.SAVING,
                     upscaleFactor = upscale,
                     digitalZoom = displayZoom,
-                    statusText = "Saving ${outW}×${outH}…",
+                    statusText = "正在保存 ${outW}×${outH}…",
                 ),
             )
 
