@@ -83,6 +83,10 @@ fun MediaViewerScreen(
     onExportAsVideo: (MediaItem, Double?) -> Unit = { _, _ -> },
     vm: GalleryViewModel = hiltViewModel(),
 ) {
+    androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
+        vm.refresh()
+        onPauseOrDispose { }
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     val items = state.items
     val context = LocalContext.current

@@ -258,7 +258,7 @@ class CameraViewModel @Inject constructor(
         viewModelScope.launch { for (r in bindRequests) bindSession() }
 
         viewModelScope.launch {
-            observeGallery().collect { list -> _state.update { it.copy(lastMedia = list.firstOrNull()) } }
+            observeGallery(appOnly = true).collect { list -> _state.update { it.copy(lastMedia = list.firstOrNull()) } }
         }
         viewModelScope.launch {
             recorder.state.collect { rs ->
@@ -408,7 +408,7 @@ class CameraViewModel @Inject constructor(
         val lens = st.lens ?: return null
         val caps = st.caps
         val fps = when (st.mode) {
-            CaptureMode.VIDEO -> if (st.settings.videoFps >= 60) 60 else 30
+            CaptureMode.VIDEO -> st.requestedVideoRate()
             CaptureMode.SLOW_MOTION -> caps?.maxAeFps ?: 30
             else -> 30
         }
@@ -672,6 +672,15 @@ class CameraViewModel @Inject constructor(
         }
         _state.update { it.copy(timer = next) }
         viewModelScope.launch { settingsRepo.update { it.copy(timerMode = next) } }
+    }
+
+    fun canSelectRaw(st: CameraUiState): Boolean =
+        flags.camera2Backend && flags.proMode && flags.rawCapture && st.caps?.supportsRaw == true &&
+            st.lens?.let { controllerFactory.isBackendAvailable(CameraBackend.CAMERA2, it.cameraId) } == true
+
+    fun updateSpec(change: (AppSettings) -> AppSettings) {
+        if (_state.value.isRecording || _state.value.capturing) return
+        viewModelScope.launch { settingsRepo.update(change) }
     }
 
     fun onCycleAspect() {
@@ -1121,8 +1130,8 @@ class CameraViewModel @Inject constructor(
     private fun startRecording() = viewModelScope.launch {
         // If user tapped 30/60 fps and immediately hit Record, wait for any in-flight camera
         // rebind to finish so the sensor AE FPS matches the requested recording FPS.
-        val initialTargetFps = if (_state.value.settings.videoFps >= 60) 60 else 30
-        if (_state.value.mode == CaptureMode.VIDEO && lastBound?.targetFps != initialTargetFps) {
+        val initialTargetFps = _state.value.requestedVideoRate()
+        if (_state.value.mode == CaptureMode.VIDEO && (lastBound?.targetFps != initialTargetFps || lastBound?.videoResolution != _state.value.settings.videoResolution || lastBound?.aspect != _state.value.aspect)) {
             bindSession()
         }
         val st = _state.value
@@ -1134,7 +1143,7 @@ class CameraViewModel @Inject constructor(
         val caps = st.caps
         val readyFps = (st.session as? CameraSessionState.Ready)?.maxFps?.takeIf { it > 0 }
         val captureFps = when (st.mode) {
-            CaptureMode.VIDEO -> if (st.settings.videoFps >= 60) 60 else 30
+            CaptureMode.VIDEO -> minOf(st.requestedVideoRate(), readyFps ?: st.requestedVideoRate())
             CaptureMode.SLOW_MOTION -> readyFps ?: lastBound?.targetFps ?: 30
             else -> 30
         }

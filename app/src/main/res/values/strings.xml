@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">澄影相机</string>
-    <string name="installed_changes">• 设置 → 界面与外观 → 液态玻璃，支持实时取景预览与 11 个区域独立调节。\n\n• 新增材质、光影、动效和风格预设，支持恢复原版。\n\n• 深浅主题分别保存，可导入导出 JSON 方案。</string>
+    <string name="installed_changes">• 相册可浏览系统授权范围内的手机照片和视频，支持双指缩放 2 至 6 列。\n\n• 点击取景器左上角展开拍摄参数卡片，可选分辨率、帧率、照片格式、画质和画幅。\n\n• 修复支持 24 帧的镜头选择后仍按 30 帧录制的问题。</string>
 </resources>

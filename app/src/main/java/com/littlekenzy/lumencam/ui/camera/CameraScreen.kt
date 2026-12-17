@@ -342,6 +342,7 @@ private fun CameraScreen(
                 )
             }
 
+            val options = remember(state.isRecording, state.mode) { mutableStateOf(false) }
             // 澄影风格顶部栏：左上参数胶囊、右上三圆钮
             TopBar(
                 state = state,
@@ -349,10 +350,9 @@ private fun CameraScreen(
                 onFlash = vm::onCycleFlash,
                 onHdr = vm::onToggleHdr,
                 onLive = vm::onToggleLivePhoto,
-                onVideoFps = vm::onToggleVideoFps,
+                onOptions = { options.value = !options.value },
                 onToggleBakeLut = vm::onToggleBakeLutIntoVideo,
                 onTimer = vm::onCycleTimer,
-                onAspect = vm::onCycleAspect,
                 onSettings = onOpenSettings,
                 onToggleGridQuick = vm::onToggleGrid,
                 onStopRecording = vm::onShutter,
@@ -469,6 +469,9 @@ private fun CameraScreen(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxSize(),
             )
 
+            if (options.value && !state.isRecording && !LocalBook.current.editing) {
+                CaptureOptions(state, vm, topInset, bottomInset) { options.value = false }
+            }
             if (LocalBook.current.editing) GlassStudio(LocalBook.current)
             val session = state.session
             if (rendererError != null || (session is CameraSessionState.Error && !session.recoverable) ||
@@ -610,10 +613,9 @@ private fun TopBar(
     onFlash: () -> Unit,
     onHdr: () -> Unit,
     onLive: () -> Unit,
-    onVideoFps: () -> Unit,
+    onOptions: () -> Unit,
     onToggleBakeLut: () -> Unit,
     onTimer: () -> Unit,
-    onAspect: () -> Unit,
     onSettings: () -> Unit,
     onToggleGridQuick: () -> Unit = {},
     onStopRecording: () -> Unit,
@@ -639,10 +641,7 @@ private fun TopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassArea(Zone.TL) {
-        SpecPill(specPillText(state), modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp), onClick = {
-            // 点参数胶囊：视频模式切帧率，照片模式切画幅
-            if (state.mode == CaptureMode.VIDEO) onVideoFps() else onAspect()
-        })
+            SpecPill(specPillText(state), modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp), onClick = onOptions)
         }
         GlassArea(Zone.TR) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -691,9 +690,9 @@ private fun specPillText(state: CameraUiState): String {
     val parts = mutableListOf<String>()
     if (state.mode.isVideo) {
         parts.add(state.settings.videoResolution.label)
-        parts.add("${state.settings.videoFps}")
+        parts.add("${state.requestedVideoRate()}")
     } else {
-        if (state.settings.saveRawWithJpeg) parts.add("RAW+JPEG") else parts.add("JPEG")
+        if (state.mode == CaptureMode.PRO && state.settings.saveRawWithJpeg && state.caps?.supportsRaw == true) parts.add("RAW+JPEG") else parts.add("JPEG")
     }
     parts.add(state.aspect.label)
     if (state.settings.livePhoto && !state.mode.isVideo) parts.add("实况")

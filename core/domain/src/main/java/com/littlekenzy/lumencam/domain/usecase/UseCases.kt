@@ -213,7 +213,7 @@ class SaveVideoUseCase(private val media: MediaRepository) {
 }
 
 class ObserveGalleryUseCase(private val media: MediaRepository) {
-    operator fun invoke(): Flow<List<MediaItem>> = media.observeMedia()
+    operator fun invoke(appOnly: Boolean = false): Flow<List<MediaItem>> = media.observeMedia(appOnly)
 }
 
 class DeleteMediaUseCase(private val media: MediaRepository) {

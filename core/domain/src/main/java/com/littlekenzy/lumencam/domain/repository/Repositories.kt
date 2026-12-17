@@ -24,7 +24,7 @@ interface SettingsRepository {
 
 interface MediaRepository {
     /** Gallery feed of everything in the "液态相机" album, newest first. Re-emits on change. */
-    fun observeMedia(): Flow<List<MediaItem>>
+    fun observeMedia(appOnly: Boolean = true): Flow<List<MediaItem>>
 
     /** Copies a finished file into MediaStore (DCIM/Lumen Cam). */
     suspend fun saveImage(file: File, displayName: String, mimeType: String, dateTakenMs: Long): SavedMedia

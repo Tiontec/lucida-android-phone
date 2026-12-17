@@ -1,6 +1,15 @@
 package com.littlekenzy.lumencam.ui.gallery
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -61,7 +70,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -91,9 +99,29 @@ fun GalleryScreen(
     val selection by vm.selection.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
-    var hasReadAccess by remember { mutableStateOf(Permissions.allGranted(context, Permissions.READ_MEDIA)) }
+    fun hasFullAccess() = Permissions.READ_MEDIA
+        .filterNot { it == "android.permission.READ_MEDIA_VISUAL_USER_SELECTED" }
+        .all { Permissions.granted(context, it) }
+    var hasReadAccess by remember { mutableStateOf(hasFullAccess()) }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val grid = rememberLazyGridState()
+    var columns by rememberSaveable { mutableStateOf(4) }
+    LifecycleResumeEffect(vm) {
+        hasReadAccess = hasFullAccess()
+        vm.refresh()
+        onPauseOrDispose { }
+    }
     val readLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        hasReadAccess = Permissions.allGranted(context, Permissions.READ_MEDIA)
+        hasReadAccess = hasFullAccess()
+        vm.refresh()
+    }
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("galleryPermissions", android.content.Context.MODE_PRIVATE)
+        if (!hasReadAccess && !asked && !prefs.getBoolean("prompted",false)) {
+            asked = true
+            prefs.edit().putBoolean("prompted",true).apply()
+            readLauncher.launch(Permissions.READ_MEDIA)
+        }
     }
     val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -106,6 +134,7 @@ fun GalleryScreen(
     val insets = WindowInsets.safeDrawing.asPaddingValues()
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        if (state.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
         if (!state.loading && state.items.isEmpty()) {
             EmptyGallery(
                 showPermissionHint = !hasReadAccess,
@@ -118,15 +147,47 @@ fun GalleryScreen(
             background = MaterialTheme.colorScheme.background,
             photos = { recording ->
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(5),
+                    columns = GridCells.Fixed(columns),
+                    state = grid,
                     contentPadding = PaddingValues(
                         start = 1.dp, end = 1.dp,
-                        top = insets.calculateTopPadding() + 68.dp,
+                        top = insets.calculateTopPadding() + (if (hasReadAccess) 68.dp else 116.dp),
                         bottom = insets.calculateBottomPadding() + 16.dp,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(1.dp),
                     verticalArrangement = Arrangement.spacedBy(1.dp),
-                    modifier = Modifier.fillMaxSize().then(recording),
+                    modifier = Modifier.fillMaxSize().then(recording).pointerInput(grid) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            var pinch = false
+                            var densityTarget = columns.toFloat()
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.count { it.pressed } >= 2) {
+                                    pinch = true
+                                    val factor = event.calculateZoom()
+                                    if (factor.isFinite() && factor > 0f) {
+                                        densityTarget = (densityTarget / factor).coerceIn(2f,6f)
+                                        val next = pinchColumns(columns, densityTarget)
+                                        if (next != columns) {
+                                            val focus = event.calculateCentroid(useCurrent = true)
+                                            val anchor = grid.layoutInfo.visibleItemsInfo.minByOrNull {
+                                                val dx = it.offset.x + it.size.width / 2f - focus.x
+                                                val dy = it.offset.y + it.size.height / 2f - focus.y
+                                                dx*dx + dy*dy
+                                            }
+                                            columns = next
+                                            if (anchor != null) {
+                                                val top = anchor.offset.y + (anchor.size.height - size.width / next) / 2
+                                                grid.requestScrollToItem(anchor.index, -top)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (pinch) event.changes.forEach { it.consume() }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    },
                 ) {
                     items(state.items, key = { it.id }) { item ->
                         GalleryCell(
@@ -155,11 +216,11 @@ fun GalleryScreen(
                     Spacer(Modifier.width(10.dp))
                     Text(
                         if (selecting) "已选 ${selection.size} 项" else "相册 ${state.items.size} 项",
+                        modifier = Modifier.weight(1f), maxLines = 1,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                     )
-                    Spacer(Modifier.weight(1f))
                     if (selecting) {
                         TextButton(onClick = { vm.clearSelection() }) {
                             Text("取消", color = Color.White)
@@ -177,6 +238,16 @@ fun GalleryScreen(
                 }
             }
 
+            if (!hasReadAccess) {
+                Row(Modifier.fillMaxWidth().padding(top=insets.calculateTopPadding()+60.dp)
+                    .background(Color.Black.copy(alpha=0.86f)).height(48.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
+                    TextButton(onClick={readLauncher.launch(Permissions.READ_MEDIA)}) {
+                        Text("管理照片和视频访问权限",color=ChengyingUi.Accent)
+                    }
+                    TextButton(onClick={Permissions.openAppSettings(context)}) { Text("系统设置",color=Color.White) }
+                }
+            }
             // 选择模式底部操作栏：分享 / 生成视频 / 删除
             if (selecting) {
                 Row(
@@ -247,6 +318,7 @@ private fun GalleryCell(
                 val tapSlop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.isConsumed) return@awaitEachGesture
                     val downPos = down.position
                     val downTime = System.currentTimeMillis()
                     var moved = 0f
@@ -254,7 +326,11 @@ private fun GalleryCell(
                     val endedEarly = withTimeoutOrNull(240L) {
                         while (true) {
                             val event = awaitPointerEvent()
-                            val c = event.changes.firstOrNull() ?: return@withTimeoutOrNull true
+                            if (event.changes.size != 1 || event.changes.any { it.isConsumed }) {
+                                moved = Float.MAX_VALUE
+                                return@withTimeoutOrNull true
+                            }
+                            val c = event.changes.first()
                             moved = maxOf(moved, (c.position - downPos).getDistance())
                             if (!c.pressed || moved > holdSlop) return@withTimeoutOrNull true
                         }
@@ -278,7 +354,11 @@ private fun GalleryCell(
                             val lifted = withTimeoutOrNull(200L) {
                                 while (true) {
                                     val event = awaitPointerEvent()
-                                    val c = event.changes.firstOrNull() ?: return@withTimeoutOrNull true
+                                    if (event.changes.size != 1 || event.changes.any { it.isConsumed }) {
+                                moved = Float.MAX_VALUE
+                                return@withTimeoutOrNull true
+                            }
+                                    val c = event.changes.first()
                                     moved = maxOf(moved, (c.position - downPos).getDistance())
                                     if (!c.pressed || moved > holdSlop) return@withTimeoutOrNull true
                                 }
@@ -360,11 +440,11 @@ private fun EmptyGallery(showPermissionHint: Boolean, onGrant: () -> Unit, modif
         Icon(Icons.Rounded.PhotoLibrary, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))
         Text("还没有照片", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
         Text(
-            "你用澄影相机拍的照片都会显示在这里。",
+            if (showPermissionHint) "允许访问全部照片和视频后，可浏览手机相册。" else "手机相册中还没有可显示的照片或视频。",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (showPermissionHint) {
-            TextButton(onClick = onGrant) { Text("显示之前安装版本的照片") }
+            TextButton(onClick = onGrant) { Text("允许访问照片和视频") }
         }
     }
 }

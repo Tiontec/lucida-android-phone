@@ -10,8 +10,6 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
 import android.provider.MediaStore
 import android.util.Log
 import com.littlekenzy.lumencam.domain.model.MediaItem
@@ -25,6 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -89,28 +88,38 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
         }
     }
 
-    override fun observeMedia(): Flow<List<MediaItem>> = callbackFlow {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                trySend(query())
-            }
+    // Observe the merged external volumes, but keep inserts on the primary volume.
+    override fun observeMedia(appOnly: Boolean): Flow<List<MediaItem>> = callbackFlow<Unit> {
+        val observer = object : ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) { trySend(Unit) }
         }
-        resolver.registerContentObserver(imageCollection(), true, observer)
-        resolver.registerContentObserver(videoCollection(), true, observer)
-        trySend(query())
-        awaitClose { resolver.unregisterContentObserver(observer) }
-    }.conflate().flowOn(Dispatchers.IO)
+        try {
+            resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+            resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
+            trySend(Unit)
+            awaitClose { }
+        } finally {
+            resolver.unregisterContentObserver(observer)
+        }
+    }.conflate().map { query(appOnly) }.flowOn(Dispatchers.IO)
 
-    private fun query(): List<MediaItem> = try {
-        val images = queryCollection(imageCollection(), MediaType.PHOTO)
-        val videos = queryCollection(videoCollection(), MediaType.VIDEO)
-        pair(images + videos)
-    } catch (t: Throwable) {
-        Log.w("MediaStoreRepository", "query failed", t)
-        emptyList()
+    private fun query(appOnly: Boolean): List<MediaItem> {
+        val own = ArrayList<MediaItem>()
+        val others = ArrayList<MediaItem>()
+        fun load(uri: Uri, type: MediaType) {
+            try { queryCollection(uri, type, appOnly, own, others) }
+            catch (e: Exception) { Log.w("MediaStoreRepository", "Cannot read $type", e) }
+        }
+        load(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaType.PHOTO)
+        load(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, MediaType.VIDEO)
+        // Never pair or delete another album's DNG/Live clip by matching a filename.
+        others.addAll(pair(own))
+        others.sortByDescending { it.dateTakenMs }
+        return others
     }
 
-    private fun queryCollection(collection: Uri, type: MediaType): List<MediaItem> {
+    private fun queryCollection(collection: Uri, type: MediaType, appOnly: Boolean,
+                                own: MutableList<MediaItem>, others: MutableList<MediaItem>) {
         val projection = mutableListOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
@@ -122,13 +131,13 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
             if (type == MediaType.VIDEO) MediaStore.Video.Media.DATE_TAKEN else MediaStore.Images.Media.DATE_TAKEN,
         )
         if (type == MediaType.VIDEO) projection += MediaStore.Video.Media.DURATION
-        val (selection, args) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" to arrayOf("$RELATIVE_PATH%")
-        } else {
-            @Suppress("DEPRECATION")
-            "${MediaStore.MediaColumns.DATA} LIKE ?" to arrayOf("%/${Environment.DIRECTORY_DCIM}/$ALBUM/%")
-        }
-        val out = ArrayList<MediaItem>()
+        val scoped = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        @Suppress("DEPRECATION")
+        val path = if (scoped) MediaStore.MediaColumns.RELATIVE_PATH else MediaStore.MediaColumns.DATA
+        projection += path
+        if (scoped) projection += MediaStore.MediaColumns.VOLUME_NAME
+        val selection = if (!appOnly) null else if (scoped) "$path = ?" else "$path LIKE ?"
+        val args = if (!appOnly) null else arrayOf(if (scoped) RELATIVE_PATH else "%/$RELATIVE_PATH%")
         resolver.query(collection, projection.toTypedArray(), selection, args, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { c ->
             val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
@@ -139,11 +148,18 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
             val addedCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
             val takenCol = c.getColumnIndexOrThrow(projection[7])
             val durCol = if (type == MediaType.VIDEO) c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION) else -1
+            val pathCol = c.getColumnIndexOrThrow(path)
+            val volumeCol = if (scoped) c.getColumnIndexOrThrow(MediaStore.MediaColumns.VOLUME_NAME) else -1
             while (c.moveToNext()) {
+                val folder = c.getString(pathCol).orEmpty()
+                val local = if (scoped) folder == RELATIVE_PATH && c.getString(volumeCol) == MediaStore.VOLUME_EXTERNAL_PRIMARY
+                    else folder.substringBeforeLast('/').endsWith("/"+RELATIVE_PATH.trimEnd('/'))
+                if (appOnly && !local) continue
+                val out = if (local) own else others
                 val id = c.getLong(idCol)
                 val taken = c.getLong(takenCol).takeIf { it > 0 } ?: (c.getLong(addedCol) * 1000)
                 out += MediaItem(
-                    id = id,
+                    id = if (type == MediaType.VIDEO) -id - 1L else id,
                     uri = ContentUris.withAppendedId(collection, id).toString(),
                     type = type,
                     displayName = c.getString(nameCol) ?: "",
@@ -153,11 +169,11 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
                     height = c.getInt(hCol),
                     durationMs = if (durCol >= 0) c.getLong(durCol) else 0L,
                     sizeBytes = c.getLong(sizeCol),
+                    isMotionPhoto = !local && type == MediaType.PHOTO && c.getString(nameCol).orEmpty().startsWith("MVIMG_", true),
                     isRaw = (c.getString(mimeCol) ?: "").contains("dng", true),
                 )
             }
         }
-        return out
     }
 
     /** Attaches legacy Live Photo clips and DNG twins to their JPEG and flags Motion Photos. */
@@ -168,7 +184,7 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
         val raws = all.filter { it.isRaw }.associateBy { base(it.displayName) }
         val jpegBases = all.filter { it.type == MediaType.PHOTO && !it.isRaw }.map { base(it.displayName) }.toSet()
         return all.asSequence()
-            .filterNot { it.type == MediaType.VIDEO && base(it.displayName).endsWith(LIVE_SUFFIX) }
+            .filterNot { it.type == MediaType.VIDEO && base(it.displayName).endsWith(LIVE_SUFFIX) && base(it.displayName).removeSuffix(LIVE_SUFFIX) in jpegBases }
             .filterNot { it.isRaw && base(it.displayName) in jpegBases }
             .map { item ->
                 if (item.type == MediaType.PHOTO && !item.isRaw) {

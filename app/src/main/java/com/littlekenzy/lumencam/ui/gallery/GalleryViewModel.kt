@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -32,7 +33,11 @@ class GalleryViewModel @Inject constructor(
     private val mediaRepo: MediaRepository,
 ) : ViewModel() {
 
-    val state: StateFlow<GalleryState> = observeGallery()
+    private val revision = MutableStateFlow(0)
+    fun refresh() { revision.value++ }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val state: StateFlow<GalleryState> = revision.flatMapLatest { observeGallery() }
         .map { GalleryState(loading = false, items = it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GalleryState())
 

@@ -110,3 +110,13 @@ data class CameraUiState(
         return look.copy(portrait = look.portrait.copy(enabled = portraitOn))
     }
 }
+
+
+internal fun supportsFrameRate(caps: CameraCapabilities?, fps: Int): Boolean = when (fps) {
+    24 -> caps == null || caps.aeFpsRanges.isEmpty() || caps.aeFpsRanges.any { it.upper == 24 }
+    60 -> caps == null || caps.supports60Fps || (caps.supportsHighSpeed && caps.maxHighSpeedFps >= 60)
+    else -> fps == 30
+}
+
+internal fun CameraUiState.requestedVideoRate(): Int =
+    settings.videoFps.takeIf { supportsFrameRate(caps, it) } ?: 30
