@@ -1,0 +1,23 @@
+name: 将安卓 4.0.1 设为最新发行版
+on:
+  push:
+    branches: ['publish/android-4.0.1']
+    paths: ['.github/workflows/set-android-4.0.1-latest.yml']
+permissions:
+  contents: write
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Tiontec/lucida-android-phone
+      TAG: v4.0.1
+    steps:
+      - name: 更新最新标记并核验
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GH_REPO" --json name,isDraft,isPrerelease,assets --jq '.name == "澄影相机 Android 4.0.1" and (.isDraft | not) and (.isPrerelease | not) and ([.assets[].name] | index("Lucida-Android-v4.0.1-debug.apk") != null and index("Lucida-Android-v4.0.1-source.zip") != null)' | grep -Fx true
+          gh release edit "$TAG" --repo "$GH_REPO" --latest
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$TAG"
+          gh api "repos/$GH_REPO/releases/latest" --jq '{tag_name,name,html_url}'
