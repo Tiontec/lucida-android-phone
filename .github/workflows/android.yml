@@ -1,7 +1,7 @@
-name: 澄影相机 4.0.0 独立安装版
+name: 澄影相机 4.0.1 独立安装版
 on:
   push:
-    branches: [android-4.0.0, main]
+    branches: [android-4.0.1, main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,13 +16,13 @@ jobs:
       - name: 打包工程和中文更新说明
         run: |
           mkdir -p dist
-          git archive --format=zip --output=dist/Lucida-Android-v4.0.0-source.zip HEAD
-          unzip -tq dist/Lucida-Android-v4.0.0-source.zip
-          cp CHANGES.md dist/澄影相机-v4.0.0-更新说明.md
+          git archive --format=zip --output=dist/Lucida-Android-v4.0.1-source.zip HEAD
+          unzip -tq dist/Lucida-Android-v4.0.1-source.zip
+          cp CHANGES.md dist/澄影相机-v4.0.1-更新说明.md
           cat CHANGES.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: Lucida-Android-v4.0.0-source-and-notes
+          name: Lucida-Android-v4.0.1-source-and-notes
           path: dist/
           if-no-files-found: error
           compression-level: 0
@@ -65,11 +65,11 @@ jobs:
           ./gradlew --no-daemon --max-workers=3 :app:assembleDebug --stacktrace
       - name: 核验 APK 签名、着色器和 ARM 原生库
         run: |
-          apk=dist/Lucida-Android-v4.0.0-debug.apk
+          apk=dist/Lucida-Android-v4.0.1-debug.apk
           cp app/build/outputs/apk/debug/app-debug.apk "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > badge.txt
-          grep -F "package: name='com.tiontec.lucida.camera' versionCode='40000' versionName='4.0.0'" badge.txt
+          grep -F "package: name='com.tiontec.lucida.camera' versionCode='40001' versionName='4.0.1'" badge.txt
           unzip -Z1 "$apk" > apk-files.txt
           grep -Fx assets/shaders/composite.frag apk-files.txt
           grep -Fx lib/arm64-v8a/liblumen_superres_native.so apk-files.txt
@@ -77,7 +77,7 @@ jobs:
           (cd dist && sha256sum *.apk *.zip *.md > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Lucida-Android-v4.0.0-APK
+          name: Lucida-Android-v4.0.1-APK
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt

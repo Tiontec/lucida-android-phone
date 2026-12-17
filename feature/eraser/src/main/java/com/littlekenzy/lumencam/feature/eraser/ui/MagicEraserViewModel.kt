@@ -207,7 +207,7 @@ class MagicEraserViewModel @Inject constructor(
                     runAutoDetection(workingBitmap)
                 }
             } catch (t: Throwable) {
-                _state.update { it.copy(loading = false, bannerMessage = "无法打开照片：${t.message}") }
+                _state.update { it.copy(loading = false, bannerMessage = "无法打开照片，请确认原图存在且已允许访问") }
             }
         }
     }
@@ -496,7 +496,7 @@ class MagicEraserViewModel @Inject constructor(
                     canTryAgain = true,
                     lastQualityReport = result.quality,
                     bannerMessage = result.quality.warningMessage
-                        ?: "${result.engineLabel} · ${"%.1f".format(result.elapsedMs / 1000f)} s",
+                        ?: "${when { result.usedCloud -> "云端填充"; result.usedMlModel -> "本机智能填充"; else -> "纹理填充" }} · ${"%.1f".format(result.elapsedMs / 1000f)} 秒",
                 )
             }
         }
@@ -742,7 +742,7 @@ class MagicEraserViewModel @Inject constructor(
                         it.copy(showModelDownloadBanner = false, bannerMessage = "智能修复模型已就绪，可离线使用。")
                     }
                     is ModelDownloadState.Error -> _state.update {
-                        it.copy(bannerMessage = dl.message)
+                        it.copy(bannerMessage = dl.message.takeIf { msg -> msg.any { it in '一'..'龥' } } ?: "模型下载失败，请检查网络和剩余空间后重试")
                     }
                     else -> Unit
                 }
@@ -785,7 +785,7 @@ class MagicEraserViewModel @Inject constructor(
                 }
                 _events.tryEmit("已保存 ${saved.displayName}")
             } catch (t: Throwable) {
-                showBanner("保存失败：${t.message}")
+                showBanner("保存失败，请检查剩余空间和相册权限")
             } finally {
                 _state.update { it.copy(saving = false) }
             }

@@ -343,7 +343,8 @@ class CameraViewModel @Inject constructor(
     }
 
     /** ON_STOP: release the camera so other apps can use it; finish any recording. */
-    fun onStop() {
+    fun onStop(afterRelease: (() -> Unit)? = null) {
+        if (!started) return
         started = false
         keyBus.isListening = false
         burstJob?.cancel()
@@ -362,6 +363,7 @@ class CameraViewModel @Inject constructor(
                 lastBound = null
                 _state.update { it.copy(liveArmed = false, eisActive = false, aeAfLocked = false, focusPoint = null) }
             }
+            afterRelease?.invoke()
         }
     }
 

@@ -1,6 +1,6 @@
-# 澄影相机 Android 4.0.0
+# 澄影相机 Android 4.0.1
 
-[中文更新说明](CHANGES.md) · [Android 构建](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-4.0.0)
+[中文更新说明](CHANGES.md) · [Android 构建](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-4.0.1)
 
 使用 JDK 21 和 Android SDK 36，执行 `./gradlew :app:assembleDebug`。工程包包含全部源码。签名请使用自行保管的密钥。
 

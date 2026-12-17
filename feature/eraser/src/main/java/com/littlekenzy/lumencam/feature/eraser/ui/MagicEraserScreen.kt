@@ -507,9 +507,9 @@ fun MagicEraserScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 GlassChip("移除背景人物", false, vm::removeAllBackgroundPeople, overGpuGlass = false)
-                                GlassChip("移除灰尘斑点", false, vm::removeAllDustSpots, overGpuGlass = false)
+                                GlassChip("消除污点", false, vm::removeAllDustSpots, overGpuGlass = false)
                                 if (state.hasMask) {
-                                    GlassChip("擦除所选", true, {
+                                    GlassChip("消除所选", true, {
                                         view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                                         vm.applyErase()
                                     }, overGpuGlass = false)
@@ -531,10 +531,10 @@ fun MagicEraserScreen(
                                 if (state.budget?.allowPromptableSegmentation == true) {
                                     GlassChip("点选", state.tapSelectMode, { vm.setTapSelectMode(!state.tapSelectMode) }, overGpuGlass = false)
                                 }
-                                GlassChip("蒙版橡皮", state.brushEraseMode, { vm.setBrushEraseMode(!state.brushEraseMode) }, overGpuGlass = false)
-                                GlassChip("边缘吸附", state.edgeSnapping, { vm.setEdgeSnapping(!state.edgeSnapping) }, overGpuGlass = false)
+                                GlassChip("擦除选区", state.brushEraseMode, { vm.setBrushEraseMode(!state.brushEraseMode) }, overGpuGlass = false)
+                                GlassChip("贴合边缘", state.edgeSnapping, { vm.setEdgeSnapping(!state.edgeSnapping) }, overGpuGlass = false)
                                 if (state.hasMask) {
-                                    GlassChip("擦除", true, { vm.applyErase() }, overGpuGlass = false)
+                                    GlassChip("消除", true, { vm.applyErase() }, overGpuGlass = false)
                                     GlassChip("清除", false, vm::clearMask, overGpuGlass = false)
                                 }
                                 if (state.canTryAgain) {
@@ -570,8 +570,8 @@ fun MagicEraserScreen(
                                 "${(state.reflectionStrength * 100).roundToInt()}%", range = 0f..1f,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                GlassChip("应用反光修复", true, vm::applyReflectionRemoval, overGpuGlass = false)
-                                GlassChip("手动蒙版", false, { vm.selectTool(EraserTool.OBJECTS) }, overGpuGlass = false)
+                                GlassChip("减弱反光", true, vm::applyReflectionRemoval, overGpuGlass = false)
+                                GlassChip("手动涂抹", false, { vm.selectTool(EraserTool.OBJECTS) }, overGpuGlass = false)
                             }
                         }
 
@@ -580,7 +580,7 @@ fun MagicEraserScreen(
                                 "修复雾霾与光晕", state.hazeStrength, vm::setHazeStrength,
                                 "${(state.hazeStrength * 100).roundToInt()}%", range = 0f..1f,
                             )
-                            GlassChip("应用镜头修复", true, vm::applyLensFix, overGpuGlass = false)
+                            GlassChip("清除雾感", true, vm::applyLensFix, overGpuGlass = false)
                         }
 
                         EraserTool.EXPAND -> {

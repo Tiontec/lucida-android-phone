@@ -106,8 +106,8 @@ class DetectObjectsUseCase(
                 objCount++
                 regions += DetectedRegion(
                     id = "distraction_$objCount",
-                    label = c.label,
-                    accessibilityLabel = "${c.label}, 小物体 $objCount",
+                    label = "物体 $objCount",
+                    accessibilityLabel = "小物体 $objCount",
                     category = DetectionCategory.SMALL_DISTRACTION,
                     confidence = c.confidence,
                     left = c.left,

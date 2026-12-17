@@ -10,9 +10,9 @@ import org.tensorflow.lite.gpu.GpuDelegate
 import org.tensorflow.lite.nnapi.NnApiDelegate
 
 enum class MlDelegateChoice(val label: String) {
-    GPU("LiteRT GPU"),
-    NNAPI("NNAPI"),
-    CPU_XNNPACK("CPU (XNNPACK)"),
+    GPU("图形处理器加速"),
+    NNAPI("系统神经网络加速"),
+    CPU_XNNPACK("处理器加速"),
 }
 
 /**

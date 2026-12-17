@@ -5,7 +5,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
-import android.widget.Toast
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -72,17 +79,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             LaunchedEffect(manualStatus) {
-                if (manualStatus is ManualCheckResult.Unavailable) {
-                    Toast.makeText(this@MainActivity, "无法读取 GitHub 发行信息，请稍后重试", Toast.LENGTH_LONG).show()
-                    updateVm.consumeManualStatus()
-                } else if (manualStatus is ManualCheckResult.UpToDate) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "澄影相机已是最新版本 (v${BuildConfig.VERSION_NAME})",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    updateVm.consumeManualStatus()
-                } else if (manualStatus is ManualCheckResult.UpdateFound) {
+                if (manualStatus is ManualCheckResult.UpdateFound) {
                     updateVm.consumeManualStatus()
                 }
             }
@@ -110,6 +107,25 @@ class MainActivity : ComponentActivity() {
                     onIncomingLutStudioConsumed = { incomingLutStudioTrigger.value = 0 },
                     liveToVideoBridge = liveToVideoBridge,
                 )
+                val result = manualStatus as? ManualCheckResult.UpToDate
+                val unavailable = manualStatus is ManualCheckResult.Unavailable
+                if ((result != null || unavailable) && pendingUpdate == null) {
+                    val notes = result?.notes.orEmpty().ifBlank { getString(R.string.installed_changes) }
+                    val heading = when {
+                        unavailable -> "暂时无法检查更新"
+                        result?.ahead == true -> "当前版本领先于公开发行版"
+                        else -> "已是最新版本"
+                    }
+                    val notice = if (unavailable) "未能连接到 GitHub 或读取发行信息，暂时无法确认是否有新版本。\n\n" else ""
+                    AlertDialog(
+                        onDismissRequest = updateVm::consumeManualStatus,
+                        title = { Text(heading) },
+                        text = { Text("${notice}澄影相机 v${BuildConfig.VERSION_NAME} · 本版更新\n\n$notes",
+                            Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) },
+                        confirmButton = { TextButton(onClick = updateVm::consumeManualStatus) { Text("知道了") } },
+                        dismissButton = { if (unavailable) TextButton(onClick = updateVm::checkManually) { Text("重试") } },
+                    )
+                }
                 pendingUpdate?.let { info ->
                     UpdateDialog(
                         info = info,

@@ -102,6 +102,7 @@ fun QuickPanel(
     onOpenLiveToVideo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val ordered = remember(state.settings.panelOrder) { QuickAction.fromOrderString(state.settings.panelOrder) }
     var editing by remember { mutableStateOf(false) }
     var moveFrom by remember { mutableStateOf(-1) }
@@ -156,7 +157,7 @@ fun QuickPanel(
                                 modifier = Modifier.weight(1f),
                             ) {
                                 when {
-                                    !editing -> handleAction(vm, action, onOpenLutStudio, onOpenCleanShot, onOpenLiveToVideo)
+                                    !editing -> handleAction(context, vm, action, onOpenLutStudio, onOpenCleanShot, onOpenLiveToVideo)
                                     moveFrom < 0 -> moveFrom = index
                                     else -> {
                                         val from = moveFrom
@@ -252,6 +253,7 @@ private fun actionActive(action: QuickAction, state: CameraUiState): Boolean = w
 }
 
 private fun handleAction(
+    context: android.content.Context,
     vm: CameraViewModel,
     action: QuickAction,
     onOpenLutStudio: () -> Unit,
@@ -265,7 +267,19 @@ private fun handleAction(
         QuickAction.ASPECT -> vm.onCycleAspect()
         QuickAction.TIMER -> vm.onCycleTimer()
         QuickAction.PANORAMA -> vm.onUnavailableFeature("360° 全景")
-        QuickAction.DUAL_CAMERA -> vm.onFlip()
+        QuickAction.DUAL_CAMERA -> {
+            if (vm.state.value.isRecording || vm.state.value.capturing) {
+                android.widget.Toast.makeText(context, "请先结束当前拍摄", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                vm.onTogglePanel(CameraPanel.QUICK)
+                vm.onStop {
+                    val host = context as? android.app.Activity
+                    if (host == null || (!host.isFinishing && !host.isDestroyed && host.hasWindowFocus())) {
+                        context.startActivity(android.content.Intent(context, DualCaptureActivity::class.java))
+                    } else if (!host.isFinishing && !host.isDestroyed) vm.onStart()
+                }
+            }
+        }
         QuickAction.SKIN -> vm.onUnavailableFeature("皮肤")
         QuickAction.PRO -> vm.onModeSelected(CaptureMode.PRO)
         QuickAction.MOVIE -> vm.onUnavailableFeature("电影模式")

@@ -146,7 +146,7 @@ fun UpdateDialog(
                         .padding(12.dp),
                 ) {
                     Text(
-                        text = info.releaseNotes,
+                        text = info.releaseNotes.ifBlank { "开发者未填写此版本的更新说明。" },
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFD0D5DD),
                     )

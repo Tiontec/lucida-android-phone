@@ -58,7 +58,7 @@ class GitHubUpdateChecker @Inject constructor(
             if (force) throw java.io.IOException("暂时无法读取澄影相机的发行信息")
             return@withContext null
         }
-        if (!VersionComparator.isNewer(remote = release.versionName, current = currentVersion)) {
+        if (!force && !VersionComparator.isNewer(remote = release.versionName, current = currentVersion)) {
             return@withContext null
         }
         if (!force && now < snoozeUntil && snoozedTag == release.tagName) {
@@ -160,7 +160,7 @@ class GitHubUpdateChecker @Inject constructor(
         }
 
         private fun cleanReleaseNotes(markdown: String): String {
-            if (markdown.isBlank()) return "澄影相机新版本已发布，开发者未填写更新说明。"
+            if (markdown.isBlank()) return ""
             val lines = markdown.removePrefix("\uFEFF")
                 .lines()
                 .takeWhile { !it.trimStart().startsWith("### SHA-256", ignoreCase = true) }
@@ -172,9 +172,7 @@ class GitHubUpdateChecker @Inject constructor(
                         .replace("*", "")
                 }
                 .filter { it.isNotEmpty() }
-            return lines.joinToString("\n").ifBlank {
-                "澄影相机新版本已发布。"
-            }
+            return lines.joinToString("\n")
         }
     }
 }

@@ -15,7 +15,7 @@ sealed interface ManualCheckResult {
     data object Idle : ManualCheckResult
     data object Checking : ManualCheckResult
     data object Unavailable : ManualCheckResult
-    data object UpToDate : ManualCheckResult
+    data class UpToDate(val notes: String, val ahead: Boolean) : ManualCheckResult
     data class UpdateFound(val info: AppUpdateInfo) : ManualCheckResult
 }
 
@@ -60,14 +60,19 @@ class UpdateViewModel @Inject constructor(
                 _manualStatus.value = ManualCheckResult.Unavailable
                 return@launch
             }
-            if (update != null) {
+            if (update == null) {
+                _manualStatus.value = ManualCheckResult.Unavailable
+                return@launch
+            }
+            val order = VersionComparator.compare(update.versionName, com.littlekenzy.lumencam.BuildConfig.VERSION_NAME)
+            if (order > 0) {
                 _pendingUpdate.value = update
                 _manualStatus.value = ManualCheckResult.UpdateFound(update)
                 if (update.apkDownloadUrl != null && _downloadState.value !is DownloadState.Downloading) {
                     startDownload(update)
                 }
             } else {
-                _manualStatus.value = ManualCheckResult.UpToDate
+                _manualStatus.value = ManualCheckResult.UpToDate(if (order == 0) update.releaseNotes else "", order < 0)
             }
         }
     }

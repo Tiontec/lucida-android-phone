@@ -170,7 +170,7 @@ fun UpdatePage(
             SettingsRow(
                 title = "检查更新",
                 subtitle = if (checkingUpdate) "正在检查更新…" else "从 Tiontec/lucida-android-phone 检查正式版更新",
-                trailing = { GlassChip("检查", false, { onCheckUpdate() }, overGpuGlass = false) },
+                trailing = { GlassChip(if (checkingUpdate) "检查中…" else "检查", false, { if (!checkingUpdate) onCheckUpdate() }, overGpuGlass = false) },
                 onClick = { if (!checkingUpdate) onCheckUpdate() },
             )
         }

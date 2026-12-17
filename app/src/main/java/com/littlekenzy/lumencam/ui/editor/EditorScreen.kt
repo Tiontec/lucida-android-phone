@@ -158,7 +158,7 @@ fun EditorScreen(
 
             TabRow(selectedTabIndex = state.tab.ordinal, containerColor = Color.Transparent, contentColor = LumenColors.Gold) {
                 EditorTab.entries.forEach { t ->
-                    Tab(selected = t == state.tab, onClick = { vm.setTab(t) }, text = { Text(t.name.lowercase().replaceFirstChar { it.uppercase() }) })
+                    Tab(selected = t == state.tab, onClick = { vm.setTab(t) }, text = { Text(t.label) })
                 }
             }
 
@@ -180,7 +180,7 @@ fun EditorScreen(
                             GlassIconButton(Icons.Rounded.RotateRight, "旋转 90 度", vm::rotate, overGpuGlass = false)
                             GlassIconButton(Icons.Rounded.Crop, "重置裁剪", { vm.setCrop(listOf(0f, 0f, 1f, 1f)) }, overGpuGlass = false)
                             state.item?.uri?.let { uri ->
-                                GlassChip("智能填充 / 擦除", false, { onOpenMagicEraser(uri) }, overGpuGlass = false)
+                                GlassChip("魔法橡皮擦", false, { onOpenMagicEraser(uri) }, overGpuGlass = false)
                             }
                             Text("拖动角或边框进行裁剪", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
                         }

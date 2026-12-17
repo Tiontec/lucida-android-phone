@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">澄影相机</string>
+    <string name="installed_changes">• 多功能面板新增前后双摄。支持并发相机的设备可以画中画拍照、录像及交换主副画面。\n\n• 手动检查更新会显示结果和本版更新说明。网络不可用时也能查看本地说明。\n\n• 补齐照片编辑、魔法橡皮擦等界面的中文提示。</string>
 </resources>

@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
 
-enum class EditorTab { CROP, FILTER, ADJUST, CURVE }
+enum class EditorTab(val label: String) { CROP("裁剪"), FILTER("滤镜"), ADJUST("调节"), CURVE("曲线") }
 
 enum class CropAspect(val label: String, val ratio: Float?) {
     FREE("自由", null), SQUARE("1:1", 1f), FOUR_THREE("4:3", 4f / 3f), THREE_FOUR("3:4", 3f / 4f), SIXTEEN_NINE("16:9", 16f / 9f)

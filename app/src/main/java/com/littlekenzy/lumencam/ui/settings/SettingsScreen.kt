@@ -123,12 +123,12 @@ fun SettingsScreen(
         return
     }
     if (showUpdatePage) {
-        val updateVm: com.littlekenzy.lumencam.update.UpdateViewModel = hiltViewModel()
-        val manualStatus by updateVm.manualStatus.collectAsStateWithLifecycle()
-        val checkingUpdate = manualStatus is com.littlekenzy.lumencam.update.ManualCheckResult.Checking
+        if (showGitHubTokenDialog) {
+            GitHubTokenDialog(vm) { showGitHubTokenDialog = false }
+        }
         UpdatePage(
             checkingUpdate = checkingUpdate,
-            onCheckUpdate = { updateVm.checkManually() },
+            onCheckUpdate = onCheckUpdate,
             hasGitHubToken = hasGitHubToken,
             onManageToken = { showGitHubTokenDialog = true },
             onBack = { showUpdatePage = false },
