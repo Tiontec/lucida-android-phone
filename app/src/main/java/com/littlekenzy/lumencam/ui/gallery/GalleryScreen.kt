@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,6 +34,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -105,6 +108,35 @@ fun GalleryScreen(
     var hasReadAccess by remember { mutableStateOf(hasFullAccess()) }
     var asked by rememberSaveable { mutableStateOf(false) }
     val grid = rememberLazyGridState()
+    var month by rememberSaveable { mutableStateOf("") }
+    var dates by rememberSaveable { mutableStateOf(false) }
+    val filtered = state.months[month] ?: state.items
+    LaunchedEffect(state.months, month) {
+        if (!state.loading && month.isNotEmpty() && month !in state.months) month = ""
+    }
+    if (dates) {
+        val labels = listOf("") + state.months.keys
+        AlertDialog(
+            onDismissRequest = { dates = false },
+            title = { Text("按月份查看") },
+            text = {
+                LazyColumn(Modifier.fillMaxWidth()) {
+                    items(labels.size, key = { labels[it] }) { index ->
+                        val key = labels[index]
+                        val count = state.months[key]?.size ?: state.items.size
+                        Text("${key.ifBlank { "全部照片和视频" }} · $count 项",
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                month = key
+                                dates = false
+                                grid.requestScrollToItem(0)
+                            }.padding(vertical = 13.dp),
+                            color = if (key == month) ChengyingUi.Accent else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { dates = false }) { Text("关闭") } },
+        )
+    }
     var columns by rememberSaveable { mutableStateOf(4) }
     LifecycleResumeEffect(vm) {
         hasReadAccess = hasFullAccess()
@@ -189,7 +221,7 @@ fun GalleryScreen(
                         }
                     },
                 ) {
-                    items(state.items, key = { it.id }) { item ->
+                    items(filtered, key = { it.id }, contentType = { it.type }) { item ->
                         GalleryCell(
                             item = item,
                             selected = item.id in selection,
@@ -215,8 +247,9 @@ fun GalleryScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        if (selecting) "已选 ${selection.size} 项" else "相册 ${state.items.size} 项",
-                        modifier = Modifier.weight(1f), maxLines = 1,
+                        if (selecting) "已选 ${selection.size} 项" else "${month.ifBlank { "相册" }} · ${filtered.size} 项 ▾",
+                        modifier = Modifier.weight(1f).clickable(enabled = !selecting) { dates = true },
+                        maxLines = 2, fontSize = 14.sp,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
@@ -227,7 +260,7 @@ fun GalleryScreen(
                         }
                     } else {
                         TextButton(onClick = {
-                            if (state.items.isNotEmpty()) state.items.firstOrNull()?.let { vm.toggleSelection(it.id) }
+                            filtered.firstOrNull()?.let { vm.toggleSelection(it.id) }
                         }) {
                             Text("选择", color = Color.White)
                         }
@@ -263,7 +296,7 @@ fun GalleryScreen(
                         shareMedia(context, state.items.filter { it.id in selection })
                     }, overGpuGlass = false, tint = Color.White)
                     GlassIconButton(Icons.Rounded.MovieCreation, "生成视频", {
-                        val ordered = selection.mapNotNull { id -> state.items.firstOrNull { it.id == id } }
+                        val ordered = state.items.associateBy { it.id }.let { index -> selection.mapNotNull(index::get) }
                         if (ordered.isNotEmpty()) {
                             vm.clearSelection()
                             onMakeVideo(ordered)
@@ -294,6 +327,16 @@ private fun GalleryCell(
     onClick: () -> Unit,
     onSelect: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val tile = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp *
+        androidx.compose.ui.platform.LocalDensity.current.density / 2).toInt().coerceIn(160, 512)
+    // Reuse the same bounded, cropped cache entry as the user changes grid density.
+    val request = remember(item.uri, item.sizeBytes, item.dateTakenMs, tile) {
+        coil.request.ImageRequest.Builder(context).data(item.uri)
+            .memoryCacheKey("grid:${item.uri}:${item.sizeBytes}:${item.dateTakenMs}:$tile")
+            .size(tile, tile).precision(coil.size.Precision.INEXACT).scale(coil.size.Scale.FILL)
+            .crossfade(false).build()
+    }
     var playingLive by remember(item.id) { mutableStateOf(false) }
     val currentItem by rememberUpdatedState(item)
     val currentSelecting by rememberUpdatedState(selecting)
@@ -380,7 +423,7 @@ private fun GalleryCell(
             },
     ) {
         AsyncImage(
-            model = item.uri,
+            model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),

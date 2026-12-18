@@ -24,7 +24,31 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-data class GalleryState(val loading: Boolean = true, val items: List<MediaItem> = emptyList())
+data class GalleryState(
+    val loading: Boolean = true,
+    val items: List<MediaItem> = emptyList(),
+    val months: Map<String, List<MediaItem>> = emptyMap(),
+)
+
+/** Keep insertion order of the descending MediaStore query. Reuse existing items. */
+internal fun byMonth(items: List<MediaItem>): Map<String, List<MediaItem>> {
+    val cal = java.util.Calendar.getInstance()
+    val sections = linkedMapOf<String, MutableList<MediaItem>>()
+    var previous = -1
+    var label = ""
+    for (item in items) {
+        cal.timeInMillis = item.dateTakenMs
+        val year = cal.get(java.util.Calendar.YEAR)
+        val month = cal.get(java.util.Calendar.MONTH) + 1
+        val code = if (item.dateTakenMs <= 0) 0 else year * 100 + month
+        if (code != previous) {
+            previous = code
+            label = if (code == 0) "日期未知" else "${year}年${month}月"
+        }
+        sections.getOrPut(label) { ArrayList() }.add(item)
+    }
+    return sections
+}
 
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
@@ -38,7 +62,9 @@ class GalleryViewModel @Inject constructor(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val state: StateFlow<GalleryState> = revision.flatMapLatest { observeGallery() }
-        .map { GalleryState(loading = false, items = it) }
+        .map { list -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            GalleryState(loading = false, items = list, months = byMonth(list))
+        } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GalleryState())
 
     private val _selection = MutableStateFlow<Set<Long>>(emptySet())

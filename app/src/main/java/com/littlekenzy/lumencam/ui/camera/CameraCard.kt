@@ -93,7 +93,7 @@ fun CameraCardLayer(
     modifier: Modifier = Modifier,
 ) {
     val panelTune=LocalScheme.current.forZone(Zone.PANEL)
-    val motion=panelTune?.get(Dial.MOTION) ?: 0
+    val motion = if (state.settings.performanceMode == "fast") 2 else panelTune?.get(Dial.MOTION) ?: 0
     val duration=(CARD_IN_MS/(panelTune?.ratio(Dial.SPEED) ?: 1f)).toInt()
     val reduceMotion = rememberReduceMotion()
     // 收回动画期间 state.panel 已经变成 NONE，需要保留最后打开的面板，否则卡片内容会在收回时瞬间变空
@@ -169,28 +169,33 @@ private fun CameraCardContent(
         overGpuGlass = true,
         contentPadding = PaddingValues(12.dp),
     ) {
-        GlassArea(Zone.ITEM) {
+        // Keep the two bars in separate measured rows. Only the middle pane yields
+        // height when font scaling, split screen or landscape reduces the budget.
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            CardFunctionRow(vm = vm, state = state, iconRotation = iconRotation, onOpenLutStudio = onOpenLutStudio)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    CardPanelBody(
-                        vm = vm,
-                        state = state,
-                        panel = panel,
-                        maxBodyHeight = maxBodyHeight,
-                        onOpenLutStudio = onOpenLutStudio,
-                        onOpenLiveToVideo = onOpenLiveToVideo,
-                    )
+            GlassArea(Zone.ITEM) {
+                CardFunctionRow(vm, state, iconRotation, onOpenLutStudio)
+                Row(
+                    Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = maxBodyHeight),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (state.settings.controlsLeft) {
+                        CardControlColumn(vm, state, iconRotation)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Box(Modifier.weight(1f)) {
+                        CardPanelBody(vm, state, panel, maxBodyHeight, onOpenLutStudio, onOpenLiveToVideo)
+                    }
+                    if (!state.settings.controlsLeft) {
+                        Spacer(Modifier.width(8.dp))
+                        CardControlColumn(vm, state, iconRotation)
+                    }
                 }
-                Spacer(Modifier.width(8.dp))
-                CardControlColumn(vm = vm, state = state, iconRotation = iconRotation)
             }
-            }
-        GlassArea(Zone.MODE) { CardModeBar(vm = vm, state = state) }
+            GlassArea(Zone.MODE) { CardModeBar(vm, state) }
         }
     }
 }
@@ -351,9 +356,9 @@ internal fun CardFunctionRow(vm: CameraViewModel, state: CameraUiState, iconRota
 @Composable
 private fun CardControlColumn(vm: CameraViewModel, state: CameraUiState, iconRotation: Float) {
     Column(
-        Modifier.width(84.dp),
+        Modifier.width(84.dp).verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         GlassIconButton(
             icon = Icons.Rounded.Refresh,

@@ -103,7 +103,13 @@ fun QuickPanel(
     modifier: Modifier = Modifier,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val ordered = remember(state.settings.panelOrder) { QuickAction.fromOrderString(state.settings.panelOrder) }
+    val ordered = remember(state.settings.panelOrder, state.settings.hiddenTools) {
+        val hidden = state.settings.hiddenTools.split(',').toSet()
+        QuickAction.fromOrderString(state.settings.panelOrder).filterNot { it.id in hidden }
+    }
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350 ||
+        androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+    val count = if (compact || state.settings.buttonSize > 60) 2 else 3
     var editing by remember { mutableStateOf(false) }
     var moveFrom by remember { mutableStateOf(-1) }
 
@@ -144,10 +150,10 @@ fun QuickPanel(
                     },
                 )
             }
-            ordered.chunked(3).forEachIndexed { row, actions ->
+            ordered.chunked(count).forEachIndexed { row, actions ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     actions.forEachIndexed { column, action ->
-                        val index = row * 3 + column
+                        val index = row * count + column
                         key(action.id) {
                             QuickCell(
                                 action = action,
@@ -166,14 +172,17 @@ fun QuickPanel(
                                             val updated = ordered.toMutableList()
                                             val item = updated.removeAt(from)
                                             updated.add(index, item)
-                                            vm.onUpdatePanelOrder(updated.joinToString(",") { it.id })
+                                            val indices = updated.iterator()
+                                            val full = QuickAction.fromOrderString(state.settings.panelOrder)
+                                                .map { if (it in ordered) indices.next() else it }
+                                            vm.onUpdatePanelOrder(full.joinToString(",") { it.id })
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    repeat(3 - actions.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(count - actions.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
 
@@ -213,7 +222,7 @@ private fun QuickCell(
         val active = actionActive(action, state)
         Box(
             Modifier
-                .widthIn(max = 68.dp)
+                .widthIn(max = state.settings.buttonSize.dp)
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .liquidTouchStretch(maxTranslateDp = 4.dp)
@@ -235,7 +244,7 @@ private fun QuickCell(
                 modifier = Modifier.size(28.dp),
             )
         }
-        Text(action.label, fontSize = 12.sp, color = Color.White.copy(alpha = 0.92f), maxLines = 1)
+        Text(action.label, fontSize = 12.sp, color = Color.White.copy(alpha = 0.92f), maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 

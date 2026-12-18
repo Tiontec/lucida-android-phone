@@ -74,6 +74,7 @@ import com.littlekenzy.lumencam.domain.model.AppSettings
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -168,6 +169,7 @@ class CameraViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            val initialSettings = async { settingsRepo.settings.first() }
             val profile = runCatching { profileRepo.profile() }.getOrElse {
                 showMessage("无法读取当前设备的相机信息。")
                 return@launch
@@ -176,7 +178,7 @@ class CameraViewModel @Inject constructor(
                 _state.update { it.copy(loading = false, profile = profile, session = CameraSessionState.Error("本机没有可用的相机。", false)) }
                 return@launch
             }
-            val settings = settingsRepo.settings.first()
+            val settings = initialSettings.await()
             val lens = profile.defaultLens
             val caps = profile.capabilitiesFor(lens)
             val modes = availableModes(flags, caps)
@@ -236,7 +238,7 @@ class CameraViewModel @Inject constructor(
                 val after = _state.value
                 renderer.setQuality(after.quality)
                 renderer.setGlassReflectivity(s.glassReflectivity)
-                renderer.setGlassOpacity(s.glassOpacity)
+                renderer.setGlassOpacity(s.glassOpacity, s.adaptiveGlass)
                 if (before.settings.force100xZoom != s.force100xZoom && !s.force100xZoom) {
                     val split = ZoomMath.split(after.zoom, after.caps?.zoomRange, force100x = false)
                     if (split.displayZoom != after.zoom) {
@@ -258,6 +260,8 @@ class CameraViewModel @Inject constructor(
         viewModelScope.launch { for (r in bindRequests) bindSession() }
 
         viewModelScope.launch {
+            // Avoid competing with first preview for album IO and thumbnail decoding.
+            kotlinx.coroutines.withTimeoutOrNull(1600L) { _state.first { it.ready } }
             observeGallery(appOnly = true).collect { list -> _state.update { it.copy(lastMedia = list.firstOrNull()) } }
         }
         viewModelScope.launch {
@@ -1038,7 +1042,7 @@ class CameraViewModel @Inject constructor(
                         burst = false,
                         onCaptureStarted = emitShutterFeedback,
                     ),
-                    look = st.look.copy(portrait = st.effectiveLook().portrait),
+                    look = st.effectiveLook(),
                     settings = st.settings,
                     quality = st.quality,
                     tier = tier,
@@ -1066,7 +1070,7 @@ class CameraViewModel @Inject constructor(
                         burst = fromBurst,
                         onCaptureStarted = emitShutterFeedback,
                     ),
-                    look = st.look.copy(portrait = st.effectiveLook().portrait),
+                    look = st.effectiveLook(),
                     settings = st.settings,
                     quality = st.quality,
                     mode = st.mode,

@@ -22,6 +22,11 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.*
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,6 +52,8 @@ class DualCaptureActivity : ComponentActivity() {
     private var currentSession = 0
     private var ownsCamera = false
     private var boundCameras = emptyList<androidx.camera.core.Camera>()
+    private var pip by mutableStateOf(DualLayout())
+    private val preferences by lazy { getSharedPreferences("dual-layout", MODE_PRIVATE) }
     private var frontMain by mutableStateOf(false)
     private var streaming by mutableStateOf(false)
     private var saving by mutableStateOf(false)
@@ -62,13 +69,16 @@ class DualCaptureActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        frontMain = preferences.getBoolean("front", false)
+        pip = DualLayout(preferences.getFloat("x", .60f), preferences.getFloat("y", .60f),
+            preferences.getFloat("scale", .32f), preferences.getInt("layout", 0)).bounded()
         preview = PreviewView(this).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
         preview.previewStreamState.observe(this) {
             streaming = it == PreviewView.StreamState.STREAMING && ownsCamera && !failed
-            if (streaming && !recordingNow && !saving) message = "前后双摄已就绪"
+            if (streaming && !recordingNow && !saving) message = if (pip.mode == 0) "拖动取景画面调整小窗位置" else "前后双摄已就绪"
         }
         setContent {
             LumenTheme(darkTheme = true) {
@@ -87,11 +97,46 @@ class DualCaptureActivity : ComponentActivity() {
                         })
                     }
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        AndroidView(factory = { preview }, modifier = Modifier.aspectRatio(9f / 16f))
+                        BoxWithConstraints(Modifier.aspectRatio(9f / 16f)) {
+                            AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
+                            if (streaming && !saving && !recordingNow && pip.mode == 0) {
+                                var ghost by remember(pip) { mutableStateOf(pip) }
+                                val w = maxWidth
+                                val h = maxHeight
+                                // Outline tracks the finger. Reconfigure CameraX only once on release.
+                                Box(Modifier.fillMaxSize().pointerInput(pip) {
+                                    detectDragGestures(
+                                        onDragCancel = { ghost = pip },
+                                        onDragEnd = { changeLayout(ghost) },
+                                    ) { change, delta ->
+                                        change.consume()
+                                        ghost = ghost.copy(x = ghost.x + delta.x * 2f / size.width,
+                                            y = ghost.y - delta.y * 2f / size.height).bounded()
+                                    }
+                                })
+                                Box(Modifier.offset(w * ((1 + ghost.x - ghost.scale) / 2),
+                                    h * ((1 - ghost.y - ghost.scale) / 2))
+                                    .size(w * ghost.scale, h * ghost.scale)
+                                    .border(1.dp, Color.White.copy(.78f)))
+                            }
+                        }
                         if (failed) Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .85f)).padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(message, color = Color.White)
                             TextButton(onClick = { connect() }) { Text("重新检测") }
+                        }
+                    }
+                    if (streaming && !recordingNow && !saving) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("画中画", "上下", "左右").forEachIndexed { index, title ->
+                                GlassChip(title, pip.mode == index, { changeLayout(pip.copy(mode = index)) })
+                            }
+                            if (pip.mode == 0) {
+                                listOf(.24f to "小", .32f to "中", .44f to "大").forEach { (scale, title) ->
+                                    GlassChip(title, pip.scale == scale, { changeLayout(pip.copy(scale = scale)) })
+                                }
+                            }
                         }
                     }
                     Text(when {
@@ -148,6 +193,12 @@ class DualCaptureActivity : ComponentActivity() {
         }, executor)
     }
 
+    private fun changeLayout(next: DualLayout) {
+        if (!streaming || recordingNow || saving || next.bounded() == pip) return
+        pip = next.bounded()
+        bindPair()
+    }
+
     private fun bindPair() {
         val p = provider ?: return
         releasePair()
@@ -167,8 +218,13 @@ class DualCaptureActivity : ComponentActivity() {
                     FallbackStrategy.higherQualityOrLowerThan(Quality.HD))).build()
             val video = VideoCapture.withOutput(recorder)
             val useCases = UseCaseGroup.Builder().addUseCase(feed).addUseCase(video).build()
-            val background = CompositionSettings.Builder().setAlpha(1f).setScale(1f, 1f).setOffset(0f, 0f).build()
-            val inset = CompositionSettings.Builder().setAlpha(1f).setScale(.32f, .32f).setOffset(.60f, .60f).build()
+            fun layer(scaleX: Float, scaleY: Float, x: Float, y: Float) =
+                CompositionSettings.Builder().setAlpha(1f).setScale(scaleX, scaleY).setOffset(x, y).build()
+            val (background, inset) = when (pip.mode) {
+                1 -> layer(1f,.5f,0f,.5f) to layer(1f,.5f,0f,-.5f)
+                2 -> layer(.5f,1f,-.5f,0f) to layer(.5f,1f,.5f,0f)
+                else -> layer(1f,1f,0f,0f) to layer(pip.scale,pip.scale,pip.x,pip.y)
+            }
             val main = if (frontMain) front else rear
             val small = if (frontMain) rear else front
             val configs = listOf(
@@ -181,6 +237,9 @@ class DualCaptureActivity : ComponentActivity() {
             // A composited front/back pair is exposed as one logical Camera by CameraX.
             if (cameras.isEmpty() || !p.isConcurrentCameraModeOn) return fail("未能同时打开两个摄像头。")
             boundCameras = cameras
+            preferences.edit().putFloat("x", pip.x).putFloat("y", pip.y)
+                .putFloat("scale", pip.scale).putInt("layout", pip.mode)
+                .putBoolean("front", frontMain).apply()
             cameras.forEach { camera ->
                 camera.cameraInfo.cameraState.observe(this) { state ->
                     if (session == currentSession && state.error != null) {
@@ -293,5 +352,14 @@ class DualCaptureActivity : ComponentActivity() {
     override fun onStop() {
         releasePair()
         super.onStop()
+    }
+}
+
+
+internal data class DualLayout(val x: Float = .60f, val y: Float = .60f, val scale: Float = .32f, val mode: Int = 0) {
+    fun bounded(): DualLayout {
+        val s = scale.coerceIn(.24f, .44f)
+        val edge = 1f - s
+        return DualLayout(x.coerceIn(-edge,edge), y.coerceIn(-edge,edge), s, mode.coerceIn(0,2))
     }
 }

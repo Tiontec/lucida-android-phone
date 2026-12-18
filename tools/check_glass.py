@@ -51,11 +51,12 @@ def init():
         gl.glVertexAttribPointer(a, 2, 0x1406, 0, 16, P(8 * a))
 
 
-def program(root):
+def program(root, fragment="composite.frag", heavy=False):
     prog = gl.glCreateProgram()
     log, ok = ct.create_string_buffer(8192), I()
-    for kind, filename in [(0x8B31, 'quad.vert'), (0x8B30, 'composite.frag')]:
-        source = ct.c_char_p(b'#version 300 es\n' + (root / SHADERS / filename).read_bytes())
+    for kind, filename in [(0x8B31, 'quad.vert'), (0x8B30, fragment)]:
+        source = ct.c_char_p(b'#version 300 es\n' + (b"#define HEAVY 1\n" if heavy else b"") +
+            (root / SHADERS / filename).read_bytes().replace(b"INPUT_SAMPLER",b"sampler2D"))
         shader = gl.glCreateShader(kind)
         gl.glShaderSource(shader, 1, ct.byref(source), None)
         gl.glCompileShader(shader)
@@ -84,7 +85,7 @@ def texture(unit, pixels):
     gl.glTexImage2D(0x0DE1, 0, 0x8058, pixels.shape[1], pixels.shape[0], 0, 0x1908, 0x1401, P(pixels.ctypes.data))
 
 
-def render(prog, batches, reference=False, clarity=.62, preview=(0,0,W,H), clip=None, strength=.45, profile=None):
+def render(prog, batches, reference=False, clarity=.62, preview=(0,0,W,H), clip=None, strength=.45, profile=None, adaptive=False):
     gl.glUseProgram(prog)
     def loc(name):
         return gl.glGetUniformLocation(prog, name.encode())
@@ -94,7 +95,7 @@ def render(prog, batches, reference=False, clarity=.62, preview=(0,0,W,H), clip=
     for unit, name in enumerate(['uScene','uBlur']):
         gl.glUniform1i(loc(name), unit)
     for name, value in [('uDensity',1),('uRefraction',1),('uMerge',6),('uAmbientDim',.42),
-                        ('uGlassOpacity',clarity),('uReflectivity',strength)]:
+                        ('uAdaptiveGlass',float(adaptive)), ('uGlassOpacity',clarity),('uReflectivity',strength)]:
         gl.glUniform1f(loc(name), F(value))
     gl.glUniform2f(loc('uResolution'), F(W), F(H))
     gl.glUniform2f(loc('uSceneTexel'), F(1/W), F(1/H))
@@ -130,12 +131,24 @@ def check():
     scene = np.stack((60+stripe, 65+(x//7%2)*95, 90+(y//9%2)*100, x*0+255), axis=-1)
     texture(0, scene)
     texture(1, scene.reshape(H//16,16,W//16,16,4).mean(axis=(1,3)))
+    for heavy in [False, True]:
+        gl.glDeleteProgram(program(PROJECT,"grade.frag",heavy))
     new = program(PROJECT)
     plain = render(new, [])
     assert np.abs(plain - scene[:,:,:3]).max() <= 1
     boxes = [(27,42,116,36,18), (191,40,40,40,20), (249,40,40,40,20),
              (18,110,284,152,26), (23,305,274,52,26), (37,392,54,54,14), (218,392,50,50,25)]
     fixed = render(new, [boxes])
+    bright = np.full_like(scene,255)
+    texture(0, bright)
+    texture(1, bright)
+    a = render(new,[boxes])
+    b = render(new,[boxes],adaptive=True)
+    assert b[60,84].mean() < a[60,84].mean()-20
+    assert np.array_equal(a[3,3],b[3,3])
+    texture(0,scene)
+    texture(1,scene.reshape(H//16,16,W//16,16,4).mean(axis=(1,3)))
+    print("Bright controls adaptive contrast and untouched background: OK")
     defaults = [(1,.62,0,1),(12,1,1,1),(1,1,1,0),(1,np.pi/4,0,0),(0,0,0,0)]
     classic = render(new,[boxes],profile=defaults)
     assert np.abs(classic-fixed).max() <= 1

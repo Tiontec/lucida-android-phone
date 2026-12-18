@@ -155,8 +155,10 @@ data class LookState(
     val adjustments: LookAdjustments = LookAdjustments(),
     val curve: ToneCurve = ToneCurve.IDENTITY,
     val portrait: PortraitParams = PortraitParams(),
+    /** Per-capture enhancement, never baked back into presets. */
+    val photoEnhancement: Float = 0f,
 ) {
     val isIdentity: Boolean
         get() = (filter.lutAsset == null || filterIntensity == 0f) && adjustments.isNeutral &&
-            curve.isIdentity && !portrait.enabled
+            curve.isIdentity && !portrait.enabled && photoEnhancement == 0f
 }

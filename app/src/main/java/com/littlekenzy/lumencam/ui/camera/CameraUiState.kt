@@ -107,7 +107,12 @@ data class CameraUiState(
     /** Look actually sent to the GPU: synthetic bokeh only in Portrait without an OEM Bokeh extension. */
     fun effectiveLook(): LookState {
         val portraitOn = mode == CaptureMode.PORTRAIT && activeExtension != "BOKEH" && quality.portraitBlur
-        return look.copy(portrait = look.portrait.copy(enabled = portraitOn))
+        val amount = when {
+            !settings.enhancePhotos || mode.isVideo || mode == CaptureMode.PRO -> 0f
+            mode == CaptureMode.NIGHT -> 1f
+            else -> .55f
+        }
+        return look.copy(portrait = look.portrait.copy(enabled = portraitOn), photoEnhancement = amount)
     }
 }
 

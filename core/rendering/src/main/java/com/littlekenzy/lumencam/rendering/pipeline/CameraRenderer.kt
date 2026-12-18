@@ -321,7 +321,9 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
     }
 
     /** 设置液态玻璃透明度（0..1）。 */
-    fun setGlassOpacity(opacity: Float) {
+    @Volatile private var autoTint = true
+    fun setGlassOpacity(opacity: Float, adaptive: Boolean = true) {
+        autoTint = adaptive
         glassOpacity = opacity.coerceIn(0f, 1f)
         requestRender()
     }
@@ -779,6 +781,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
         val tint = glassTint
         GLES30.glUniform4f(u["uGlassTint"], tint.r, tint.g, tint.b, tint.amount)
         GLES30.glUniform1f(u["uGlassOpacity"], glassOpacity)
+        GLES30.glUniform1f(u["uAdaptiveGlass"], if (autoTint) 1f else 0f)
         GLES30.glUniform1f(u["uReflectivity"], glassReflectivity)
         GLES30.glUniform1f(u["uDensity"], displayDensity)
         GLES30.glUniform1f(u["uAmbientDim"], 0.42f)

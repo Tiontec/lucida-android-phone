@@ -36,6 +36,7 @@ uniform float uFade;
 uniform float uVignette;
 uniform float uGrain;
 uniform float uSharpen;
+uniform float uPhotoEnhancement;
 uniform float uTime;
 uniform vec2 uInputTexel;
 uniform float uAspect;
@@ -287,12 +288,22 @@ void main() {
     }
 
     // Unsharp-mask sharpening (runs on all tiers whenever uSharpen > 0; zero cost at 0.0)
-    if (uSharpen > 0.0) {
+    if (uSharpen > 0.0 || uPhotoEnhancement > 0.0) {
         vec3 n = sampleInput(vTex + vec2(uInputTexel.x, 0.0))
                + sampleInput(vTex - vec2(uInputTexel.x, 0.0))
                + sampleInput(vTex + vec2(0.0, uInputTexel.y))
                + sampleInput(vTex - vec2(0.0, uInputTexel.y));
         vec3 detail = clamp(c - n * 0.25, vec3(-0.14), vec3(0.24));
+        if (uPhotoEnhancement > 0.0) {
+            float light = dot(c, vec3(.2126,.7152,.0722));
+            float structure = max(abs(detail.r), max(abs(detail.g), abs(detail.b)));
+            float dark = 1.0 - smoothstep(.12,.60,light);
+            float smoothArea = 1.0 - smoothstep(.016,.080,structure);
+            float textureWeight = smoothstep(.018,.075,structure) * (1.0 - smoothstep(.09,.19,structure));
+            // Flat shadows are smoothed; add detail only on moderately textured regions.
+            c += detail * uPhotoEnhancement * (.34 * textureWeight * (1.0 - .72 * dark) - .72 * smoothArea * dark);
+            c *= 1.0 + uPhotoEnhancement * (.17 * dark - .065 * smoothstep(.67,1.0,light));
+        }
         c = clamp(c + detail * uSharpen * 1.5, 0.0, 1.0);
     }
 

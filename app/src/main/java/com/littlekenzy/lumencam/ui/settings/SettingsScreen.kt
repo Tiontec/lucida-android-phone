@@ -174,6 +174,7 @@ fun SettingsScreen(
         }
 
         Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            CapturePreferences(s, vm)
             // ============ 波浪动画（需求4：用户要求可配置）============
             SettingsGroupHeader("波浪动画")
             SettingsGroupCard {

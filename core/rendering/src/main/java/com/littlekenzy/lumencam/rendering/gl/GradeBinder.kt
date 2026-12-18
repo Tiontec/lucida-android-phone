@@ -66,6 +66,7 @@ object GradeBinder {
         GLES30.glUniform1f(u["uVignette"], a.vignette)
         GLES30.glUniform1f(u["uGrain"], a.grain)
         GLES30.glUniform1f(u["uSharpen"], a.sharpen)
+        GLES30.glUniform1f(u["uPhotoEnhancement"], look.photoEnhancement)
         GLES30.glUniform1f(u["uTime"], timeSec)
         GLES30.glUniform2f(u["uInputTexel"], inputTexelX, inputTexelY)
         GLES30.glUniform1f(u["uAspect"], outputAspect)

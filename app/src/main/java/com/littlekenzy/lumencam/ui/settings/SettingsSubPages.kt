@@ -193,49 +193,7 @@ fun UpdatePage(
  */
 @Composable
 fun AboutPage(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val releases = "https://github.com/Tiontec/lucida-android-phone/releases/latest"
-    SubPageScaffold(title = "关于澄影相机", onBack = onBack) {
-        Column(
-            Modifier.fillMaxWidth().aboutGlass().padding(vertical = 22.dp, horizontal = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Image(painterResource(id = R.drawable.about_logo), "澄影相机图标", Modifier.size(80.dp))
-            Text("澄影相机", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
-                color = Color.White, modifier = Modifier.padding(top = 10.dp))
-            Text("Android  ${BuildConfig.VERSION_NAME}  ·  构建 ${BuildConfig.VERSION_CODE}",
-                style = MaterialTheme.typography.bodyMedium, color = Color(0xffd8e4f5))
-            Spacer(Modifier.height(12.dp))
-            GlassChip("查看发行版和源码", false, {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(releases))) }
-                    .onFailure { android.widget.Toast.makeText(context, "无法打开浏览器，可通过分享获取链接", android.widget.Toast.LENGTH_SHORT).show() }
-            }, overGpuGlass = false)
-        }
-        AboutSection("本版更新", context.getString(R.string.installed_changes))
-        AboutSection("拍摄与取景", "点击取景器左上角切换画质、帧率、照片格式和画幅。实况照片会保留快门前后的画面。在支持的设备上还可用前后双摄同时拍摄。")
-        AboutSection("360° 全景", "在多功能面板中打开全景，选择圆圈定位、圆圈加定格或空间分格。导出 .sphere 文件可与 iOS 澄影交换作品。卸载应用前请单独导出全景原片。")
-        AboutSection("相册与编辑", "双指开合调整相册列数，轻点照片下方的信息按钮查看参数。魔法橡皮擦可以移除路人、填补背景或移动主体。实况转视频支持裁剪、调色、配乐和导出。")
-        AboutSection("调色与外观", "在创意工坊导入 .cube 调色文件、管理预设与分享风格。在设置里可调整液态玻璃的透明度、边缘折射与开屏波浪模式。")
-        AboutSection("开源致谢", "基于 LumenCam 开发。感谢液态玻璃着色器作者 ektogamat 和 Compose、CameraX、MediaPipe 等开源项目。")
-        GlassChip("分享澄影相机", false, {
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, "澄影相机 Android ${BuildConfig.VERSION_NAME}\n$releases")
-            }
-            context.startActivity(Intent.createChooser(send, "分享澄影相机"))
-        }, overGpuGlass = false)
-    }
-}
-
-private fun Modifier.aboutGlass() = liquidGlass(RoundedCornerShape(24.dp))
-    .background(Brush.linearGradient(listOf(Color(0xd5324157), Color(0xe1141926))))
-
-@Composable
-private fun AboutSection(title: String, body: String) {
-    Column(Modifier.fillMaxWidth().aboutGlass().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xffffd463))
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = Color(0xffeef3fc))
-    }
+    SubPageScaffold(title = "关于澄影相机", onBack = onBack) { AboutContent() }
 }
 
 /**

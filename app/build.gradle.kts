@@ -13,8 +13,8 @@ android {
         applicationId = "com.tiontec.lucida.camera"
         minSdk = 24
         targetSdk = 36
-        versionCode = 40005
-        versionName = "4.0.5"
+        versionCode = 40006
+        versionName = "4.0.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
@@ -32,9 +32,14 @@ android {
             ndk {
                 abiFilters += listOf("arm64-v8a", "armeabi-v7a")
             }
-            // Signed with the debug key so `assembleRelease` produces an installable APK
-            // out of the box. Replace with your own signingConfig before publishing.
-            signingConfig = signingConfigs.getByName("debug")
+            // Production keys never enter Gradle or hosted runners.
+        }
+        create("distribution") {
+            isDebuggable = false
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = null
+            matchingFallbacks += listOf("release")
         }
         create("benchmark") {
             initWith(buildTypes.getByName("release"))

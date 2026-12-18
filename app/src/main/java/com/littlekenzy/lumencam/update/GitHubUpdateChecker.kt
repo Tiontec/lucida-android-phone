@@ -26,6 +26,7 @@ data class AppUpdateInfo(
     val releasePageUrl: String,
     val apkDownloadUrl: String?,
     val apkSizeBytes: Long?,
+    val sha256: String? = null,
 ) {
     val bestDownloadUrl: String get() = apkDownloadUrl ?: releasePageUrl
 }
@@ -150,6 +151,11 @@ class GitHubUpdateChecker @Inject constructor(
                 }
             }
 
+            val hash = (0 until (assets?.length() ?: 0)).asSequence()
+                .mapNotNull { assets?.optJSONObject(it) }
+                .firstOrNull { it.optString("browser_download_url").trim() == apkUrl }
+                ?.optString("digest")?.lowercase()?.removePrefix("sha256:")
+                ?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
             return AppUpdateInfo(
                 tagName = tag,
                 versionName = normalized,
@@ -158,6 +164,7 @@ class GitHubUpdateChecker @Inject constructor(
                 releasePageUrl = htmlUrl,
                 apkDownloadUrl = apkUrl,
                 apkSizeBytes = apkSize,
+                sha256 = hash,
             )
         }
 

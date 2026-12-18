@@ -51,17 +51,39 @@ class ApkDownloader @Inject constructor(
         url: String,
         tagName: String,
         expectedSizeBytes: Long?,
+        expectedDigest: String?,
         onProgress: (downloaded: Long, total: Long) -> Unit,
     ): File = withContext(Dispatchers.IO) {
+        require(url.startsWith("https://github.com/Tiontec/lucida-android-phone/releases/download/")) { "请从澄影官方仓库下载" }
+        requireNotNull(expectedDigest) { "此发行版未提供安装包校验码，请前往发行页核对。" }
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val safeTag = tagName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val target = File(dir, "LucidaAndroid-$safeTag.apk")
-        val part = File(dir, "LucidaAndroid-$safeTag.apk.part")
+        val part = File(dir, "LucidaAndroid-$safeTag.part.apk")
 
-        // Reuse already downloaded APK if intact.
+        fun verify(file: File) {
+            check(expectedSizeBytes == null || file.length() == expectedSizeBytes) { "安装包大小不符，请重新下载" }
+            val sha = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    sha.update(buffer,0,n)
+                }
+            }
+            check(sha.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == expectedDigest) {
+                "安装包校验失败，请重新下载"
+            }
+            verifyPublisher(file, tagName)
+        }
+        // Never trust a cached package just because its byte count matches.
         if (target.exists() && expectedSizeBytes != null && expectedSizeBytes > 0L && target.length() == expectedSizeBytes) {
-            onProgress(expectedSizeBytes, expectedSizeBytes)
-            return@withContext target
+            if (runCatching { verify(target) }.isSuccess) {
+                onProgress(expectedSizeBytes, expectedSizeBytes)
+                return@withContext target
+            }
+            target.delete()
         }
 
         // Prune stale APKs from older releases.
@@ -103,6 +125,7 @@ class ApkDownloader @Inject constructor(
                 }
             }
 
+            verify(part)
             if (target.exists()) target.delete()
             if (!part.renameTo(target)) {
                 part.copyTo(target, overwrite = true)
@@ -119,9 +142,29 @@ class ApkDownloader @Inject constructor(
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun verifyPublisher(file: File, tag: String) {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= 28) android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            else android.content.pm.PackageManager.GET_SIGNATURES
+        val apk = checkNotNull(pm.getPackageArchiveInfo(file.absolutePath, flags)) { "无法读取安装包或签名" }
+        val installed = pm.getPackageInfo(context.packageName, flags)
+        fun certs(info: android.content.pm.PackageInfo) =
+            (if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures)
+                ?.toSet().orEmpty()
+        val trusted = certs(installed)
+        check(apk.packageName == context.packageName && trusted.isNotEmpty() && trusted == certs(apk)) {
+            "安装包名称或签名不匹配，已阻止安装"
+        }
+        check(apk.versionCode > installed.versionCode && apk.versionName == VersionComparator.normalize(tag)) {
+            "安装包版本与发行信息不符或版本过旧"
+        }
+    }
+
     private fun openFollowingRedirects(initialUrl: String): HttpURLConnection {
         var current = initialUrl
         repeat(6) {
+            require(URL(current).protocol == "https") { "无法安全下载此更新" }
             val conn = (URL(current).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 15_000

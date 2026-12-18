@@ -123,7 +123,14 @@ internal fun CapturePanel(session:PanoSession,leave:()->Unit) {
         dismissButton={TextButton(onClick={prompt=false}){Text("继续拍摄")}})
     if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("拼接球形全景")},
         text={Column {
-            Text("已覆盖 "+used.size+" / "+s.targets.size+" 个目标。缺口仅用边缘颜色填补，建议拍齐天顶和天底。")
+            val gaps = s.targets.filterIndexed { i, _ -> i !in used }
+            Text("已覆盖 "+used.size+" / "+s.targets.size+" 个目标。")
+            if (gaps.isNotEmpty()) {
+                val below = gaps.count { it.pitch < -.20 }
+                val above = gaps.count { it.pitch > .20 }
+                Text("建议补拍 · 上方 $above · 水平 ${gaps.size-below-above} · 下方 $below")
+                Text("未拍区域只会平滑填色，不能还原景物。")
+            }
             Text("输出宽度",Modifier.padding(vertical=12.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                 listOf(2048,3072,4096).forEach { w -> PanoButton(w.toString(),s.width==w){s.width=w} }

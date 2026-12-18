@@ -462,11 +462,11 @@ private fun CameraScreen(
                 vm = vm,
                 state = state,
                 iconRotation = iconRotation,
-                maxBodyHeight = maxHeight * 0.42f,
+                maxBodyHeight = minOf(maxHeight * .50f, (maxHeight - topInset - bottomInset - 158.dp).coerceAtLeast(72.dp)),
                 bottomInset = bottomInset,
                 onOpenLutStudio = onOpenLutStudio,
                 onOpenLiveToVideo = onOpenLiveToVideo,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxSize(),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxSize().padding(top = topInset),
             )
 
             if (options.value && !state.isRecording && !LocalBook.current.editing) {
@@ -712,6 +712,7 @@ private fun BottomControls(
     onOpenLutStudio: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
     Column(
         modifier.widthIn(max = if (landscape) 420.dp else 640.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -724,13 +725,6 @@ private fun BottomControls(
 
         if (state.showQuickSwitchWheel && !state.showZoomSlider && state.mostUsedTemplates.isNotEmpty()) {
             QuickSwitchPanel(vm, state, onOpenLutStudio, Modifier.padding(horizontal = 12.dp))
-        }
-
-        // The same toolbar moves into the card when a panel opens.
-        if (!state.isRecording && !state.showZoomSlider) {
-            GlassArea(Zone.ITEM) {
-        CardFunctionRow(vm, state, iconRotation, onOpenLutStudio)}
-
         }
 
         // 变焦滑动条（用户要求保留：双指变焦 + 点档位展开的 100× 对数滑条）
@@ -824,11 +818,71 @@ private fun BottomControls(
         }
 
         }
+        // 图1 底部：相册缩略图 / 快门 / 面板入口 + 切换镜头
+        // 融合 3.11.1：卡片展开时主底栏收起（快门/翻转/模式选择由 CameraCardLayer 接管）
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            GlassArea(Zone.BL) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (state.isRecording) {
+                    val paused = (state.recording as? RecordingState.Recording)?.paused == true
+                    GlassIconButton(
+                        if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                        if (paused) "继续录制" else "暂停录制",
+                        vm::onPauseResumeRecording, size = 52.dp, glassKey = "gallery",
+                    )
+                } else {
+                    GalleryThumb(state.lastMedia?.uri, iconRotation, onOpenGallery)
+                }
+            }
+            }
+        GlassArea(Zone.SHUTTER) {
+        ShutterButton(
+                visual = when {
+                    state.isRecording -> ShutterVisual.RECORDING
+                    state.mode.isVideo -> ShutterVisual.VIDEO
+                    state.capturing && state.burstCount == 0 -> ShutterVisual.BUSY
+                    else -> ShutterVisual.PHOTO
+                },
+                onClick = vm::onShutter,
+                enabled = state.ready,
+                onLongPressStart = if (state.mode.isVideo) null else vm::onBurstStart,
+                onLongPressEnd = if (state.mode.isVideo) null else vm::onBurstEnd,
+                contentDescription = when {
+                    state.isRecording -> "停止录制"
+                    state.mode.isVideo -> "开始录制"
+                    else -> "拍照，长按连拍。"
+                },
+            )
+            }
+        GlassArea(Zone.BR) {
+        Row(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassIconButton(
+                    Icons.Rounded.Apps, "功能面板", { vm.onTogglePanel(CameraPanel.QUICK) },
+                    size = if (narrow) 40.dp else 46.dp, iconRotation = iconRotation, glassKey = "quick-panel-entry",
+                    active = state.panel == CameraPanel.QUICK, enabled = !state.isRecording,
+                )
+                GlassIconButton(
+                    Icons.Rounded.Cameraswitch, "切换镜头", vm::onFlip, size = if (narrow) 40.dp else 46.dp,
+                    iconRotation = iconRotation, glassKey = "flip", enabled = state.canFlip && !state.isRecording,
+                )
+            }}
+
+        }
         GlassArea(Zone.MODE) {
         // 图1 模式条：视频/照片（选中黄字+胶囊）；右侧镜像(黄=开)与闪光灯圆钮
         if (!state.isRecording) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                Modifier.fillMaxWidth().padding(horizontal = if (narrow) 10.dp else 20.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -881,66 +935,7 @@ private fun BottomControls(
         }
 
         }
-        // 图1 底部：相册缩略图 / 快门 / 面板入口 + 切换镜头
-        // 融合 3.11.1：卡片展开时主底栏收起（快门/翻转/模式选择由 CameraCardLayer 接管）
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            GlassArea(Zone.BL) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (state.isRecording) {
-                    val paused = (state.recording as? RecordingState.Recording)?.paused == true
-                    GlassIconButton(
-                        if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        if (paused) "继续录制" else "暂停录制",
-                        vm::onPauseResumeRecording, size = 52.dp, glassKey = "gallery",
-                    )
-                } else {
-                    GalleryThumb(state.lastMedia?.uri, iconRotation, onOpenGallery)
-                }
-            }
-            }
-        GlassArea(Zone.SHUTTER) {
-        ShutterButton(
-                visual = when {
-                    state.isRecording -> ShutterVisual.RECORDING
-                    state.mode.isVideo -> ShutterVisual.VIDEO
-                    state.capturing && state.burstCount == 0 -> ShutterVisual.BUSY
-                    else -> ShutterVisual.PHOTO
-                },
-                onClick = vm::onShutter,
-                enabled = state.ready,
-                onLongPressStart = if (state.mode.isVideo) null else vm::onBurstStart,
-                onLongPressEnd = if (state.mode.isVideo) null else vm::onBurstEnd,
-                contentDescription = when {
-                    state.isRecording -> "停止录制"
-                    state.mode.isVideo -> "开始录制"
-                    else -> "拍照，长按连拍。"
-                },
-            )
-            }
-        GlassArea(Zone.BR) {
-        Row(
-                Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlassIconButton(
-                    Icons.Rounded.Apps, "功能面板", { vm.onTogglePanel(CameraPanel.QUICK) },
-                    size = 46.dp, iconRotation = iconRotation, glassKey = "quick-panel-entry",
-                    active = state.panel == CameraPanel.QUICK, enabled = !state.isRecording,
-                )
-                GlassIconButton(
-                    Icons.Rounded.Cameraswitch, "切换镜头", vm::onFlip, size = 46.dp,
-                    iconRotation = iconRotation, glassKey = "flip", enabled = state.canFlip && !state.isRecording,
-                )
-            }}
 
-        }
     }
 }
 

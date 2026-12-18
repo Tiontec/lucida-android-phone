@@ -39,6 +39,19 @@ private fun fixture(dir:File) {
 }
 
 class SphereBridgeTest {
+
+    @Test fun movingForegroundAndDifferentBrightness() {
+        val blend=SphericalBlend(360)
+        val first=IntArray(120*160) { 0xff787878.toInt() }
+        val second=IntArray(120*160) { 0xff646464.toInt() }
+        for(y in 65..95) for(x in 47..73) second[y*120+x]=0xffff0000.toInt()
+        blend.add(Raster(120,160,first),pose(0.0,0.0),67.0)
+        blend.add(Raster(120,160,second),pose(0.0,0.0),67.0)
+        assertEquals(1.2,blend.exposure.last(),.02)
+        val pixel=blend.rgb[90*360+180]
+        assertTrue(kotlin.math.abs((pixel shr 16 and 255)-(pixel and 255))<15)
+    }
+
     @Test fun exportAndroid() {
         val dir=bridge.resolve("android")
         dir.deleteRecursively()

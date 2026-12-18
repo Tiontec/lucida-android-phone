@@ -97,6 +97,7 @@ class UpdateViewModel @Inject constructor(
                     url = apkUrl,
                     tagName = target.tagName,
                     expectedSizeBytes = target.apkSizeBytes,
+                    expectedDigest = target.sha256,
                 ) { downloaded, total ->
                     _downloadState.value = DownloadState.Downloading(downloaded, total)
                 }

@@ -1,6 +1,8 @@
-# 澄影相机 Android 4.0.1
+# 澄影相机 Android 4.0.6
 
-[中文更新说明](CHANGES.md) · [Android 构建](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-4.0.1)
+[正式版安装包与源码](https://github.com/Tiontec/lucida-android-phone/releases/tag/v4.0.6) · [中文更新说明](CHANGES.md) · [构建记录](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-4.0.6)
+
+开发调试可使用 ./gradlew :app:assembleDebug。正式发行使用 :app:assembleDistribution 生成未签名包，签名在离线环境完成。公开仓库与构建产物不含签名私钥。请从正式发行版的资产中下载安装包。
 
 使用 JDK 21 和 Android SDK 36，执行 `./gradlew :app:assembleDebug`。工程包包含全部源码。签名请使用自行保管的密钥。
 

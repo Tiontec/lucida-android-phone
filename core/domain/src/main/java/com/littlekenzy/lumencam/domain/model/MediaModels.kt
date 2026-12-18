@@ -165,6 +165,15 @@ data class AppSettings(
     val activeLutStudioTemplateId: String = "",
     val activeLutStudioName: String = "",
     /** 功能面板按钮顺序（逗号分隔的按钮 id；空 = 默认顺序）。参照澄影 PanelRegistry。 */
+    val performanceMode: String = "balanced",
+    val previewLimit: Int = 1280,
+    val renderDetail: Boolean = true,
+    val renderRefraction: Boolean = true,
+    val adaptiveGlass: Boolean = true,
+    val enhancePhotos: Boolean = false,
+    val buttonSize: Int = 56,
+    val hiddenTools: String = "",
+    val controlsLeft: Boolean = false,
     val panelOrder: String = "",
     /** 需求4：开屏波浪动画开关（照 iOS 澄影「开屏波浪动画」）。 */
     val splashWave: Boolean = true,

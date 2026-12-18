@@ -97,7 +97,7 @@ fun UpdateDialog(
                 ) {
                     val badgeText = when (downloadState) {
                         is DownloadState.Downloading -> "正在下载更新"
-                        is DownloadState.ReadyToInstall -> "可以安装了"
+                        is DownloadState.ReadyToInstall -> "安装包校验通过"
                         is DownloadState.Error -> "下载失败"
                         DownloadState.Idle -> "发现新版本"
                     }

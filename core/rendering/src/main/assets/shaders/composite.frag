@@ -28,6 +28,7 @@ uniform vec4 uGlassTint;      // rgb tint + amount
 uniform float uReflectivity;  // 0.15..0.85 (default 0.45 = 1.0x reference optics)
 uniform vec4 uLens, uBevel, uTone, uLight, uFrom;
 uniform vec3 uTo;
+uniform float uAdaptiveGlass;
 uniform float uGlassOpacity; // 0.62 = original Lumen material
 uniform float uDensity;       // display density (px per dp) for resolution-independent optics
 uniform float uAmbientDim;    // brightness of the letterbox backdrop
@@ -265,7 +266,12 @@ void main() {
 
                 // Clean translucent glass tint so icons & labels always stay razor legible over bright scenes.
                 float tintAmt = uGlassTint.a * mix(0.92, 0.62, clamp((refl - 0.15) / 0.70, 0.0, 1.0));
-                glass = mix(glass, uGlassTint.rgb, tintAmt * (1.0 - clarity));
+                // Smooth response to the soft background only. Leave the bevel and dark scenes alone.
+                float screen = 0.0;
+                if (uAdaptiveGlass > 0.5) {
+                    screen = smoothstep(0.48, 0.96, luminance(sampleBlurred(px))) * (1.0 - edge) * 0.38;
+                }
+                glass = mix(glass, uGlassTint.rgb, min(1.0, tintAmt * (1.0 - clarity) + screen));
 
                 // Multi-band inner shading (engine.ts lines 1480-1492): subtle optical wall thickness.
                 float up = clamp(-dir.y, 0.0, 1.0);

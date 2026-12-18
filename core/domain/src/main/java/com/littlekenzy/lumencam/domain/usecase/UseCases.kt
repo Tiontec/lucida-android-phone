@@ -32,7 +32,18 @@ import java.util.Locale
 /** Picks the effective quality budget: manual override wins, otherwise the detected tier. */
 class ResolveQualityProfileUseCase {
     operator fun invoke(profile: DeviceProfile, settings: AppSettings, flags: FeatureFlags): QualityProfile {
-        val base = QualityProfile.forTier(settings.tierOverride ?: profile.detectedTier)
+        val hardware = QualityProfile.forTier(settings.tierOverride ?: profile.detectedTier)
+        // Only tune rendering. Retain the device limits for sensors, capture, video and memory.
+        val base = when (settings.performanceMode) {
+            "fast" -> hardware.copy(previewMaxLongEdge = 960, heavyShaders = false,
+                glassRefraction = false, blurDownsample = 8)
+            "quality" -> hardware.copy(previewMaxLongEdge = maxOf(hardware.previewMaxLongEdge, 1920),
+                heavyShaders = true, glassRefraction = true, blurDownsample = 2)
+            "custom" -> hardware.copy(previewMaxLongEdge = settings.previewLimit.coerceIn(960, 1920),
+                heavyShaders = settings.renderDetail, glassRefraction = settings.renderRefraction,
+                blurDownsample = if (settings.renderDetail) 3 else 8)
+            else -> hardware
+        }
         return base.copy(
             glassRefraction = base.glassRefraction && flags.liquidGlassRefraction,
             livePhoto = base.livePhoto && flags.livePhoto,

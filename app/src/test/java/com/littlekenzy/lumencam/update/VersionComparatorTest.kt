@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VersionComparatorTest {
+
+    @Test fun checksumTracksChosenApk() {
+        val hash="ab".repeat(32)
+        val json="""{"tag_name":"v4.0.6","assets":[
+            {"name":"tmp.apk","browser_download_url":"x","digest":"sha256:bad"},
+            {"name":"Lucida-release.apk","browser_download_url":"y","digest":"sha256:$hash"}]}"""
+        assertEquals(hash, GitHubUpdateChecker.parseReleaseJson(json)?.sha256)
+        assertTrue(GitHubUpdateChecker.parseReleaseJson(json.replace(hash,"bad"))?.sha256 == null)
+    }
+
     @Test fun manualCheckNeverUsesNotesFromAnOlderRelease() {
         val release = requireNotNull(GitHubUpdateChecker.parseReleaseJson(
             """{"tag_name":"android-v4.0.1","body":"## 双摄与相册"}"""

@@ -20,7 +20,7 @@ internal object SphereIO {
     }
     fun project(name:String, w:Int, h:Int, bytes:Long, png:Boolean=false):JSONObject =
         JSONObject().put("format","lucida-sphere").put("version",1).put("name",name)
-            .put("app","澄影 Lucida Android 4.0.5").put("created",iso()).put("modified",iso())
+            .put("app","澄影 Lucida Android 4.0.6").put("created",iso()).put("modified",iso())
             .put("projection","equirectangular").put("hfov",360).put("vfov",180)
             .put("width",w).put("height",h).put("panoramaBytes",bytes).put("source","image")
             .put("files",JSONObject().put("panorama",if(png) "panorama.png" else PHOTO).put("thumb",THUMB))
