@@ -137,7 +137,7 @@ internal class SphericalBlend(val w:Int) {
                     // Narrow the transition for conflicting foregrounds. Keep normal feathering
                     // for small colour differences. Prefer the established frame at equal weight.
                     val t = ((diff - 22) / 58.0).coerceIn(0.0,1.0)
-                    val winner = ((mix-.52)*8.0+.5).coerceIn(0.0,1.0)
+                    val winner = ((mix-.52)*8.0).coerceIn(0.0,1.0)
                     mix += (winner-mix)*t*t*(3-2*t)
                 }
                 val color = if (mix >= .9999) incoming or -16777216 else blendRgb(old,incoming,mix)
