@@ -362,7 +362,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         specPill.setPadding(dp(16), 0, dp(16), 0); specPill.setMinWidth(dp(120));
         stylePill();
         specPill.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setSpecPanel(!specOpen); } });
-        btnBack.setVisibility(View.GONE);      // 重构版没有上一级，相机就是主界面
+        btnBack.setVisibility(View.GONE);      // 当前开发线没有上一级，相机就是主界面
         root.addView(btnBack); root.addView(specPill); root.addView(btnLive); root.addView(btnPalette); root.addView(btnSettings);
         buildSpecPanel();
 
@@ -2297,7 +2297,7 @@ public class DualCameraActivity extends Activity implements SurfaceHolder.Callba
         failCode = code; failMsg = msg;
         AppLog.error("相机", "打不开相机(" + code + ")：" + msg);
         final String title = "denied".equals(code) ? "没有相机权限" : "无法打开相机";
-        final String body = "denied".equals(code) ? "请到 系统设置 → 应用 → 澄影重构版 → 权限 里打开相机。" : msg;
+        final String body = "denied".equals(code) ? "请到 系统设置 → 应用 → 澄影 → 权限 里打开相机。" : msg;
         ui.post(new Runnable() { @Override public void run() {
             if (isFinishing()) return;
             try { spinnerView.setVisibility(View.GONE); } catch (Throwable ignore) {}
