@@ -41,14 +41,6 @@ android {
             signingConfig = null
             matchingFallbacks += listOf("release")
         }
-        // Isolated test install. Never substitute its CI certificate for the offline release key.
-        create("zoomPreview") {
-            initWith(buildTypes.getByName("distribution"))
-            applicationIdSuffix = ".zoompreview"
-            versionNameSuffix = "-preview"
-            signingConfig = signingConfigs.getByName("debug")
-            matchingFallbacks += listOf("release")
-        }
         create("benchmark") {
             initWith(buildTypes.getByName("release"))
             signingConfig = signingConfigs.getByName("debug")

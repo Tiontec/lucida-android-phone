@@ -96,65 +96,6 @@ jobs:
           sudo apt-get install -y libegl1 libgl1-mesa-dri libgles2 python3-numpy
           /usr/bin/python3 tools/check_glass.py
 
-      - name: 构建并验证可独立安装的变焦体验包
-        run: |
-          set -euo pipefail
-          ./gradlew --no-daemon --max-workers=3 :app:assembleZoomPreview --stacktrace
-          sdk="$ANDROID_HOME/build-tools/36.0.0"
-          apk=dist/Lucida-Android-v4.0.7-zoom-preview.apk
-          cp app/build/outputs/apk/zoomPreview/app-zoomPreview.apk "$apk"
-          "$sdk/zipalign" -c 4 "$apk"
-          "$sdk/apksigner" verify --verbose --print-certs "$apk"
-          "$sdk/aapt" dump badging "$apk" > preview-badge.txt
-          grep -F "package: name='com.tiontec.lucida.camera.zoompreview' versionCode='40007' versionName='4.0.7-preview'" preview-badge.txt
-          grep -F "application-label:'澄影变焦体验'" preview-badge.txt
-          if grep -q 'application-debuggable' preview-badge.txt; then exit 1; fi
-          python3 tools/check_ui_text.py "$apk"
-          unzip -p "$apk" assets/shaders/composite.frag | cmp - core/rendering/src/main/assets/shaders/composite.frag
-          unzip -Z1 "$apk" > preview-files.txt
-          grep -Fx lib/arm64-v8a/liblumen_superres_native.so preview-files.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Zoom-preview-4.0.7
-          path: dist/Lucida-Android-v4.0.7-zoom-preview.apk
-          compression-level: 0
-          if-no-files-found: error
-
-  preview:
-    needs: build
-    if: github.ref == 'refs/heads/android-4.0.7' && github.repository == 'Tiontec/lucida-android-phone'
-    permissions:
-      actions: read
-      contents: write
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Zoom-preview-4.0.7
-      - uses: actions/download-artifact@v4
-        with:
-          name: Lucida-Android-v4.0.7-source-and-notes
-      - name: 仅发布独立体验包，保留正式版 Latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          tag=v4.0.7-zoom-preview
-          base=Lucida-Android-v4.0.7
-          test "$(gh api "repos/$GH_REPO/commits/android-4.0.7" --jq .sha)" = "$GITHUB_SHA"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "保留已有体验包"
-            exit 0
-          fi
-          test "$(unzip -z "$base-source.zip" | tail -1)" = "$GITHUB_SHA"
-          unzip -p "$base-source.zip" CHANGES.md | cmp - "$base-CHANGES.md"
-          sha256sum "$base-zoom-preview.apk" "$base-source.zip" "$base-CHANGES.md" > SHA256SUMS.txt
-          gh release create "$tag" --target "$GITHUB_SHA" --title '澄影相机 Android 4.0.7 · 变焦体验版' --draft --prerelease --latest=false --notes-file "$base-CHANGES.md" "$base-zoom-preview.apk" "$base-source.zip" "$base-CHANGES.md" SHA256SUMS.txt
-          gh release download "$tag" --dir verify
-          (cd verify && cmp SHA256SUMS.txt ../SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
-          gh release edit "$tag" --draft=false --prerelease --latest=false
-
   publish:
     if: github.ref == 'refs/heads/publish/android-4.0.7' && github.repository == 'Tiontec/lucida-android-phone'
     permissions:
