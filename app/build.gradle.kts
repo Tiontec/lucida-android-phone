@@ -13,8 +13,8 @@ android {
         applicationId = "com.tiontec.lucida.camera"
         minSdk = 24
         targetSdk = 36
-        versionCode = 40006
-        versionName = "4.0.6"
+        versionCode = 40007
+        versionName = "4.0.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
@@ -39,6 +39,14 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             signingConfig = null
+            matchingFallbacks += listOf("release")
+        }
+        // Isolated test install. Never substitute its CI certificate for the offline release key.
+        create("zoomPreview") {
+            initWith(buildTypes.getByName("distribution"))
+            applicationIdSuffix = ".zoompreview"
+            versionNameSuffix = "-preview"
+            signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
         create("benchmark") {

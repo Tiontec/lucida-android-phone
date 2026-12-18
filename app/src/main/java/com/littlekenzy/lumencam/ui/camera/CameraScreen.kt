@@ -770,7 +770,7 @@ private fun BottomControls(
                         )
                     }
                     GlassSlider(
-                        value = ZoomMath.zoomToLogFraction(state.zoom, minZoom, maxZoom),
+                        value = ZoomMath.zoomToLogFraction(state.zoomSelection ?: state.zoom, minZoom, maxZoom),
                         onValueChange = vm::onZoomLogFraction,
                         valueRange = 0f..1f,
                         activeTrackColor = LumenColors.Gold,
@@ -791,7 +791,7 @@ private fun BottomControls(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         quickStops.forEach { stop ->
-                            val isNear = abs(state.zoom - stop) / stop.coerceAtLeast(1f) < 0.08f
+                            val isNear = abs((state.zoomSelection ?: state.zoom) - stop) / stop.coerceAtLeast(1f) < 0.08f
                             GlassChip(
                                 text = vm.formatZoom(stop),
                                 selected = isNear,
@@ -805,16 +805,10 @@ private fun BottomControls(
             }
         }
 
-        // 图1：变焦刻度条（.5 1 2 3 5 10 15 20 25 30 50 80 100，当前档黄字深色圆底）
-        if (maxZoom > 1.05f) {
-            ZoomTicksBar(
-                zoom = state.zoom,
-                minZoom = minZoom,
-                maxZoom = maxZoom,
-                formatZoom = vm::formatZoom,
-                onZoomTo = vm::onZoomTo,
-                onToggleSlider = { vm.onToggleZoomSlider() },
-            )
+        if (maxZoom > minZoom + .05f) {
+            androidx.compose.runtime.key(state.lens?.cameraId, state.mode, minZoom, maxZoom) {
+                ZoomWheel(vm, state, reduceMotion)
+            }
         }
 
         }

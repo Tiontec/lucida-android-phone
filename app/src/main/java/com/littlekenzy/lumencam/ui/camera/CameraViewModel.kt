@@ -150,6 +150,8 @@ class CameraViewModel @Inject constructor(
     val events: SharedFlow<CameraEvent> = _events
 
     private var controller: CameraController? = null
+    private val zoomAnimator = ZoomAnimator(::applyDisplayZoom)
+    private var eisFocalRatios: Pair<Float, Float>? = null
     private val controllerJobs = mutableListOf<Job>()
     private val sessionMutex = Mutex()
     private val bindRequests = Channel<Unit>(Channel.CONFLATED)
@@ -235,6 +237,7 @@ class CameraViewModel @Inject constructor(
                     )
                 }
                 keyBus.isListening = started && s.volumeKeyShutter
+                if (before.settings.force100xZoom != s.force100xZoom) cancelZoom()
                 val after = _state.value
                 renderer.setQuality(after.quality)
                 renderer.setGlassReflectivity(s.glassReflectivity)
@@ -350,6 +353,7 @@ class CameraViewModel @Inject constructor(
     fun onStop(afterRelease: (() -> Unit)? = null) {
         if (!started) return
         started = false
+        cancelZoom()
         keyBus.isListening = false
         burstJob?.cancel()
         cleanShotJob?.cancel()
@@ -489,6 +493,7 @@ class CameraViewModel @Inject constructor(
     fun onModeSelected(mode: CaptureMode) {
         val st = _state.value
         if (mode == st.mode || st.isRecording) return
+        cancelZoom()
         if (mode.isVideo && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             _events.tryEmit(CameraEvent.RequestMicPermission)
         }
@@ -511,6 +516,12 @@ class CameraViewModel @Inject constructor(
     fun onLensSelected(lens: CameraLens) {
         val st = _state.value
         if (st.isRecording && lens.cameraId != st.lens?.cameraId) return
+        if (lens.cameraId == st.lens?.cameraId && lens.facing == st.lens?.facing) {
+            onZoomTo(lens.zoomRatio)
+            _events.tryEmit(CameraEvent.LightHaptic())
+            return
+        }
+        cancelZoom()
         val caps = st.profile?.capabilities?.get(lens.cameraId)
         val switchedCamera = lens.cameraId != st.lens?.cameraId
         _state.update {
@@ -525,13 +536,8 @@ class CameraViewModel @Inject constructor(
             )
         }
         renderer.setExtraDigitalZoom(1f)
-        if (lens.cameraId == st.lens?.cameraId) {
-            controller?.setZoomRatio(lens.zoomRatio)
-            updateStabilization()
-        } else {
-            if (_state.value.mode !in _state.value.modes) _state.update { it.copy(mode = CaptureMode.PHOTO) }
-            requestBind()
-        }
+        if (_state.value.mode !in _state.value.modes) _state.update { it.copy(mode = CaptureMode.PHOTO) }
+        requestBind()
         _events.tryEmit(CameraEvent.LightHaptic())
     }
 
@@ -543,57 +549,57 @@ class CameraViewModel @Inject constructor(
         target?.let { onLensSelected(it) }
     }
 
-    /** Pinch zoom: multiplies the current ratio, smoothly supporting up to 100× hybrid zoom. */
+    private fun cancelZoom() {
+        zoomAnimator.reset()
+        _state.update { it.copy(zoomSelection = null, zoomDial = null, zoomEdge = 0f) }
+    }
+
     fun onZoomBy(factor: Float) {
+        if (!started || !factor.isFinite() || factor <= 0) return
         val st = _state.value
-        val range = st.caps?.zoomRange ?: return
-        val boosted = if (st.settings.force100xZoom && st.zoom >= 6f && factor > 0f) {
-            factor.pow(1.25f)
-        } else factor
-        applyDisplayZoom(st.zoom * boosted, range, st)
+        val boosted = if (st.settings.force100xZoom && st.zoom >= 6f) factor.pow(1.25f) else factor
+        zoomAnimator.request(st, boosted.toDouble(), tracking = true, relative = true)
     }
 
     fun onZoomTo(ratio: Float) {
-        val st = _state.value
-        val range = st.caps?.zoomRange ?: return
-        applyDisplayZoom(ratio, range, st)
+        if (started) zoomAnimator.request(_state.value, ratio.toDouble(), tracking = false)
+    }
+
+    fun onZoomDrag(ratio: Double, edge: Double) {
+        if (started) zoomAnimator.request(_state.value, ratio, tracking = true, offset = edge)
     }
 
     fun onZoomLogFraction(fraction: Float) {
         val st = _state.value
-        val range = st.caps?.zoomRange ?: return
-        val maxZ = ZoomMath.effectiveMaxZoom(range, st.settings.force100xZoom)
-        val target = ZoomMath.logFractionToZoom(fraction, range.lower, maxZ)
-        applyDisplayZoom(target, range, st)
+        onZoomDrag(ZoomMath.logFractionToZoom(fraction, st.minZoom, st.maxZoom).toDouble(), 0.0)
     }
 
     fun onToggleZoomSlider(show: Boolean? = null) {
         _state.update { it.copy(showZoomSlider = show ?: !it.showZoomSlider) }
     }
 
-    private fun applyDisplayZoom(
-        requestedZoom: Float,
-        range: com.littlekenzy.lumencam.domain.model.FloatSpan,
-        st: CameraUiState,
-    ) {
-        val split = ZoomMath.split(requestedZoom, range, st.settings.force100xZoom)
-        val z = split.displayZoom
-        if (z == st.zoom && split.extraDigitalZoom == st.extraDigitalZoom) return
-        // Crossing into another physical lens of the same logical camera updates the chip.
-        val lensForZoom = st.lensesForFacing.filter { it.cameraId == st.lens?.cameraId }
-            .lastOrNull { split.hardwareZoom >= it.zoomRatio - 0.01f } ?: st.lens
-        _state.update { it.copy(zoom = z, lens = lensForZoom ?: it.lens) }
-        controller?.setZoomRatio(split.hardwareZoom)
-        renderer.setExtraDigitalZoom(split.extraDigitalZoom)
-        if (_state.value.eisActive) {
-            (lensForZoom ?: st.lens)?.let { activeLens ->
-                detector.focalRatios(activeLens.cameraId)?.let { (fw, fh) ->
-                    val eisZoom = split.hardwareZoom.coerceAtMost(8f)
-                    stabilizer.focalOverWidth = fw * eisZoom
-                    stabilizer.focalOverHeight = fh * eisZoom
-                }
+    private fun applyDisplayZoom(requested: Float, selection: Float?, dial: Float?, edge: Float) {
+        val st = _state.value
+        val range = st.caps?.zoomRange ?: return
+        val split = ZoomMath.split(requested, range, st.settings.force100xZoom)
+        val hardwareChanged = split.hardwareZoom != st.hardwareZoom
+        val lens = if (hardwareChanged) st.profile?.lenses?.lastOrNull {
+            it.facing == st.lens?.facing && it.cameraId == st.lens?.cameraId &&
+                split.hardwareZoom >= it.zoomRatio - .01f
+        } else null
+        _state.update {
+            it.copy(zoom = split.displayZoom, lens = lens ?: it.lens,
+                zoomSelection = selection, zoomDial = dial, zoomEdge = edge)
+        }
+        if (hardwareChanged) {
+            controller?.setZoomRatio(split.hardwareZoom)
+            if (st.eisActive) eisFocalRatios?.let { (fw, fh) ->
+                val eisZoom = split.hardwareZoom.coerceAtMost(8f)
+                stabilizer.focalOverWidth = fw * eisZoom
+                stabilizer.focalOverHeight = fh * eisZoom
             }
         }
+        if (split.extraDigitalZoom != st.extraDigitalZoom) renderer.setExtraDigitalZoom(split.extraDigitalZoom)
     }
 
     fun onTapToFocus(viewX: Float, viewY: Float) {
@@ -1218,7 +1224,8 @@ class CameraViewModel @Inject constructor(
             flags.gyroEis && stabilizer.isAvailable && lens != null && lens.facing != LensFacing.FRONT &&
             runCatching { stabilizer.start() }.isSuccess
         if (wantEis) {
-            detector.focalRatios(lens.cameraId)?.let { (fw, fh) ->
+            eisFocalRatios = detector.focalRatios(lens.cameraId)
+            eisFocalRatios?.let { (fw, fh) ->
                 val eisZoom = st.hardwareZoom.coerceAtMost(8f)
                 stabilizer.focalOverWidth = fw * eisZoom
                 stabilizer.focalOverHeight = fh * eisZoom
@@ -1286,6 +1293,7 @@ class CameraViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        zoomAnimator.reset()
         keyBus.isListening = false
         live.disarm()
         stabilizer.stop()

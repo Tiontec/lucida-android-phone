@@ -1,8 +1,11 @@
 package com.littlekenzy.lumencam.ui.camera
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.offset
+import com.littlekenzy.lumencam.domain.model.ZoomArc
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -11,18 +14,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.sp
 import com.littlekenzy.lumencam.designsystem.components.GlassIconButton
 import com.littlekenzy.lumencam.designsystem.glass.liquidGlass
 import com.littlekenzy.lumencam.designsystem.theme.ChengyingUi
-import kotlin.math.roundToInt
 
 /**
  * 澄影风格主界面控件（图1）。
@@ -101,53 +100,41 @@ fun ZoomTicksBar(
     onToggleSlider: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val stops = remember(minZoom, maxZoom) {
-        buildList {
-            if (minZoom < 0.9f) add(minZoom)
-            listOf(1f, 2f, 3f, 5f, 10f, 15f, 20f, 25f, 30f, 50f, 80f, 100f).forEach { s ->
-                if (s in minZoom * 0.95f..maxZoom) add(s)
-            }
-        }
-    }
-    if (stops.isEmpty()) return
+    val stops = remember(minZoom, maxZoom) { ZoomArc.stops(minZoom, maxZoom) }
+    // Give every stop a visible tap target. Horizontal travel is reserved for the wheel.
     BoxWithConstraints(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .height(52.dp)
+        modifier.fillMaxWidth().padding(horizontal = 12.dp).height(52.dp)
             .liquidGlass(RoundedCornerShape(26.dp), overGpuGlass = true, rimWidth = 1.2.dp)
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        val scroll = rememberScrollState()
-        val cell = maxOf(36.dp, maxWidth / stops.size)
-        val selected = stops.indices.minByOrNull { kotlin.math.abs(zoom - stops[it]) } ?: 0
-        val target = with(LocalDensity.current) { (cell.toPx() * (selected + 0.5f) - maxWidth.toPx() / 2f).roundToInt() }
-        LaunchedEffect(target) { scroll.animateScrollTo(target.coerceAtLeast(0)) }
-        Row(
-            Modifier.horizontalScroll(scroll),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        val cell = maxWidth / stops.size
+        val selected = stops.indexOfLast { zoom >= it - .001f }.coerceAtLeast(0)
+        val activeWidth = minOf(42.dp, cell)
+        val position by animateDpAsState(
+            cell * selected + (cell - activeWidth) / 2,
+            animationSpec = spring(dampingRatio = 1f, stiffness = 320f),
+            label = "变焦选中档位",
+        )
+        Box(Modifier.offset(x = position).width(activeWidth).height(38.dp)
+            .background(Color(0xE6222224), CircleShape))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             stops.forEachIndexed { index, stop ->
-                val near = index == selected && kotlin.math.abs(zoom - stop) / stop.coerceAtLeast(1f) < 0.06f
-                val label = formatZoom(if (near) zoom else stop)
-                Box(Modifier.width(cell), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(if (near) Color(0xE6222224) else Color.Transparent)
-                            .clickable { if (near) onToggleSlider() else onZoomTo(stop) }
-                            .semantics { contentDescription = if (near) "展开变焦滑条" else "变焦到 $label" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        androidx.compose.material3.Text(
-                            label, maxLines = 1,
-                            color = if (near) ChengyingUi.Accent else Color.White.copy(alpha = 0.85f),
-                            fontSize = if (label.length > 4) 10.sp else 12.sp,
-                            fontWeight = if (near) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    }
+                val active = index == selected
+                val label = formatZoom(if (active) zoom else stop)
+                val short = if (cell < 36.dp || !active) label.removeSuffix("×") else label
+                Box(
+                    Modifier.weight(1f).height(52.dp)
+                        .clickable { if (active) onToggleSlider() else onZoomTo(stop) }
+                        .semantics { contentDescription = if (active) "当前 $label，点按展开滑条，长按打开转盘" else "变焦到 $label" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.material3.Text(
+                        short, maxLines = 1, softWrap = false,
+                        color = if (active) ChengyingUi.Accent else Color.White.copy(alpha = .9f),
+                        fontSize = if (cell < 29.dp && short.length > 2) 10.sp else 12.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    )
                 }
             }
         }

@@ -40,6 +40,10 @@ data class CameraUiState(
     val timer: TimerMode = TimerMode.OFF,
     val hdr: Boolean = false,
     val zoom: Float = 1f,
+    // Transient wheel feedback only. Capture, stabilization and rendering use zoom.
+    val zoomSelection: Float? = null,
+    val zoomDial: Float? = null,
+    val zoomEdge: Float = 0f,
     val look: LookState = LookState(),
     val manual: ManualSettings = ManualSettings.AUTO,
     val backend: CameraBackend = CameraBackend.CAMERAX,

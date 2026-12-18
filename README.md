@@ -1,10 +1,12 @@
-# 澄影相机 Android 4.0.6
+# 澄影相机 Android 4.0.7
 
-[正式版安装包与源码](https://github.com/Tiontec/lucida-android-phone/releases/tag/v4.0.6) · [中文更新说明](CHANGES.md) · [构建记录](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-4.0.6)
+[变焦体验版与源码](https://github.com/Tiontec/lucida-android-phone/releases/tag/v4.0.7-zoom-preview) · [中文更新说明](CHANGES.md) · [构建记录](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-4.0.7)
 
-开发调试可使用 ./gradlew :app:assembleDebug。正式发行使用 :app:assembleDistribution 生成未签名包，签名在离线环境完成。公开仓库与构建产物不含签名私钥。请从正式发行版的资产中下载安装包。
+从 4.0.6 正式源码开发。点按变焦档位、横滑或长按展开转盘。保留点击当前档位的滑条和双指缩放。曲线参考 [澄影 iOS 的 ZoomMotion.swift](https://github.com/Tiontec/lucida-camera-iOS/blob/fb2b3924218618decf41b5e10cbb4c377da54a04/Rebuild/Sources/ZoomMotion.swift)。
 
-使用 JDK 21 和 Android SDK 36，执行 `./gradlew :app:assembleDebug`。工程包包含全部源码。签名请使用自行保管的密钥。
+使用 JDK 21、Android SDK 36 和仓库 Gradle Wrapper。运行 `./gradlew :core:domain:testDebugUnitTest --tests "*Zoom*"` 检查变焦。运行 `./gradlew :app:assembleZoomPreview` 生成独立安装的体验包，应用名称为「澄影变焦体验」，包名后缀为 `.zoompreview`。体验包使用构建环境的测试签名，不覆盖正式版。
+
+正式发行使用 `./gradlew :app:assembleDistribution` 生成原包名未签名包，须在离线环境完成固定签名并通过验签。请勿直接安装 candidate.apk。仅使用 [正式发行版](https://github.com/Tiontec/lucida-android-phone/releases/latest) 的签名安装包进行覆盖更新。
 
 ## 上游项目说明与许可
 

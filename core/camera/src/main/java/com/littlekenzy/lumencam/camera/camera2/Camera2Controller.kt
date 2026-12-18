@@ -799,9 +799,26 @@ class Camera2Controller(
         else -> ExifInterface.ORIENTATION_NORMAL
     }
 
+    // Keep at most one queued refresh per session. The request reads the latest volatile
+    // zoom, including the final sample when input stops while the camera thread is busy.
+    private val zoomLock = Any()
+    private var queuedZoom: Handler? = null
+
     override fun setZoomRatio(ratio: Float) {
         zoom = ratio
-        handler?.post { refreshRepeating() }
+        val h = handler ?: return
+        synchronized(zoomLock) {
+            if (queuedZoom === h) return
+            queuedZoom = h
+            val posted = h.post {
+                synchronized(zoomLock) {
+                    if (queuedZoom !== h) return@post
+                    queuedZoom = null
+                }
+                if (handler === h) refreshRepeating()
+            }
+            if (!posted) queuedZoom = null
+        }
     }
 
     override fun focusAndMeter(bufferX: Float, bufferY: Float, lock: Boolean) {
