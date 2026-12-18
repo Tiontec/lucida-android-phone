@@ -93,7 +93,7 @@ class DetectObjectsUseCase(
                 regions += DetectedRegion(
                     id = "bg_person_$bgPersonCount",
                     label = "路人 $bgPersonCount",
-                    accessibilityLabel = "路人 $bgPersonCount, background",
+                    accessibilityLabel = "背景人物 $bgPersonCount",
                     category = DetectionCategory.BACKGROUND_PERSON,
                     confidence = c.confidence,
                     left = c.left,
@@ -266,8 +266,8 @@ class DetectObjectsUseCase(
                         val padY = 5f / h
                         spots += DetectedRegion(
                             id = "dust_${spots.size + 1}",
-                            label = "灰尘点 ${spots.size + 1}",
-                            accessibilityLabel = "灰尘点 ${spots.size + 1}",
+                            label = "灰尘斑点 ${spots.size + 1}",
+                            accessibilityLabel = "灰尘斑点 ${spots.size + 1}",
                             category = DetectionCategory.DUST_SPOT,
                             confidence = 0.78f,
                             left = (nx - padX).coerceIn(0f, 1f),

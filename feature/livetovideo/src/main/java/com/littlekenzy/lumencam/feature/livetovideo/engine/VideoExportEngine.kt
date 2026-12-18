@@ -134,12 +134,12 @@ class VideoExportEngine @Inject constructor(
         val notes = ArrayList<String>()
 
         val effectiveCodec = if (settings.codec == VideoCodecChoice.HEVC && !caps.supportsHevcAny) {
-            notes += "HEVC unavailable on this device; fell back to H.264"
+            notes += "本机不支持 HEVC，已改用 H.264"
             VideoCodecChoice.H264
         } else settings.codec
 
         val effectiveFps = if (plan.effectiveFps >= 50 && !caps.supports60Fps(settings.resolution)) {
-            notes += "60 fps unsupported at ${settings.resolution.label}; using 30 fps"
+            notes += "${settings.resolution.label} 不支持每秒 60 帧，已改为每秒 30 帧"
             30
         } else plan.effectiveFps
 
@@ -153,11 +153,11 @@ class VideoExportEngine @Inject constructor(
             .coerceAtMost(caps.maxBitrateBps)
         val useSoftware = caps.isSoftwareOnly(effectiveCodec)
         if (useSoftware) {
-            notes += "No hardware ${effectiveCodec.label} encoder detected; using software encoder (slower)"
+            notes += "本机不支持 ${effectiveCodec.label} 硬件编码，已改为软件编码，导出时间会更长"
         }
 
         val interpMode = interpolator.resolveMode(effectiveSettings.interpolation, tier)
-        val interpLabel = if (effectivePlan.usesInterpolation) interpMode.label else "None (native cadence)"
+        val interpLabel = if (effectivePlan.usesInterpolation) interpMode.label else "关闭（原始帧率）"
 
         // Storage guard before doing any heavy work
         val estBytes = effectiveSettings.estimateFileSizeBytes(outW, outH, effectiveFps)
@@ -165,7 +165,7 @@ class VideoExportEngine @Inject constructor(
         if (!storage.hasEnoughSpace) {
             val needMb = storage.requiredBytes / (1024 * 1024)
             val availMb = storage.availableBytes / (1024 * 1024)
-            throw IllegalStateException("Not enough storage: need ${needMb} MB, only ${availMb} MB available")
+            throw IllegalStateException("空间不足，需要 ${needMb} MB，剩余 ${availMb} MB")
         }
 
         val workDir = File(context.cacheDir, "ltv_export_$jobId").apply { mkdirs() }
@@ -251,7 +251,7 @@ class VideoExportEngine @Inject constructor(
             var activeBitrate = bitrateBps
             if (!report.passed && !isCancelled()) {
                 Log.w("VideoExportEngine", "Verification failed (${report.issues}), retrying once with safer H.264 settings")
-                notes += "Retried with safer H.264 settings after verification check"
+                notes += "校验后已用兼容性更好的 H.264 参数重试"
                 activeCodec = VideoCodecChoice.H264
                 activeBitrate = minOf(bitrateBps, 12_000_000)
                 val retryRaw = File(workDir, "retry_raw.mp4")
@@ -659,7 +659,7 @@ class VideoExportEngine @Inject constructor(
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("MediaStore insert failed")
+                ?: throw IllegalStateException("无法保存到系统相册")
             resolver.openOutputStream(uri)?.use { out ->
                 FileInputStream(mp4File).use { it.copyTo(out, 64 * 1024) }
             }

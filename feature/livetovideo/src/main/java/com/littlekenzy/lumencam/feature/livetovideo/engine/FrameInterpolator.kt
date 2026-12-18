@@ -38,8 +38,8 @@ class FrameInterpolator @Inject constructor(
     enum class ActiveMode(val gpuShaderMode: Int, val label: String) {
         DUPLICATE(0, "帧复制"),
         FRAME_BLEND(1, "帧混合"),
-        GPU_OPTICAL_FLOW(2, "GPU optical flow"),
-        ML_RIFE(2, "ML RIFE (LiteRT)"),
+        GPU_OPTICAL_FLOW(2, "光流补帧"),
+        ML_RIFE(2, "智能补帧"),
     }
 
     fun resolveMode(requested: InterpolationMethod, tier: DeviceTier): ActiveMode = when (requested) {

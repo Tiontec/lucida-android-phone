@@ -95,8 +95,8 @@ class MainActivity : ComponentActivity() {
                 glassOpacity = settings.glassOpacity,
                 glassReflectivity = settings.glassReflectivity,
             ) {
-                // 需求4：开屏波浪（快速冷启动 / 截图折射 / 无，照 lucida-wave-skill 实时版移植）
-                var splashDone by remember { mutableStateOf(false) }
+                // 恢复同一个拍摄页面时，不重播冷启动动画。
+                var splashDone by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 GlassHost(dark) {
                 LumenNavHost(
                     checkingUpdate = manualStatus is ManualCheckResult.Checking,

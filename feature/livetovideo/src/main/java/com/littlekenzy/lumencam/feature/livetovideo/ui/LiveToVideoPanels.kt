@@ -111,7 +111,7 @@ internal fun DurationPanel(
         ) {
             listOf(5.0, 10.0, 15.0, 20.0, 30.0, 60.0).forEach { sec ->
                 GlassChip(
-                    text = "${sec.toInt()} s",
+                    text = "${sec.toInt()} 秒",
                     selected = abs(state.settings.targetDurationSec - sec) < 0.05 && state.settings.durationLocked,
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -139,7 +139,7 @@ internal fun DurationPanel(
                         }
                         vm.setTargetDuration(snapped)
                     },
-                    valueText = String.format(Locale.US, "%.1f s", state.settings.targetDurationSec),
+                    valueText = String.format(Locale.US, "%.1f 秒", state.settings.targetDurationSec),
                     range = 1f..300f,
                 )
             }
@@ -199,7 +199,7 @@ internal fun DurationPanel(
                 label = "关键帧停留",
                 value = state.settings.keyFrameHoldSec.toFloat(),
                 onValueChange = { v -> vm.updateSettings { it.copy(keyFrameHoldSec = v.toDouble()) } },
-                valueText = String.format(Locale.US, "%.1f s", state.settings.keyFrameHoldSec),
+                valueText = String.format(Locale.US, "%.1f 秒", state.settings.keyFrameHoldSec),
                 range = 0.3f..2.0f,
             )
         }
@@ -225,14 +225,14 @@ internal fun DurationPanel(
             label = "开头静帧停留",
             value = state.settings.startStillHoldSec.toFloat(),
             onValueChange = { v -> vm.updateSettings { it.copy(startStillHoldSec = (v * 10).roundToInt() / 10.0) } },
-            valueText = String.format(Locale.US, "%.1f s", state.settings.startStillHoldSec),
+            valueText = String.format(Locale.US, "%.1f 秒", state.settings.startStillHoldSec),
             range = 0f..3f,
         )
         LabeledSlider(
             label = "结尾静帧停留",
             value = state.settings.endStillHoldSec.toFloat(),
             onValueChange = { v -> vm.updateSettings { it.copy(endStillHoldSec = (v * 10).roundToInt() / 10.0) } },
-            valueText = String.format(Locale.US, "%.1f s", state.settings.endStillHoldSec),
+            valueText = String.format(Locale.US, "%.1f 秒", state.settings.endStillHoldSec),
             range = 0f..3f,
         )
     }
@@ -319,7 +319,7 @@ private fun PerClipOptions(
         label = "片段时长（锁定总时长）",
         value = seg.outputDurationSec.toFloat(),
         onValueChange = { v -> vm.trimSegmentManual(seg.index, v.toDouble()) },
-        valueText = String.format(Locale.US, "%.1f s", seg.outputDurationSec),
+        valueText = String.format(Locale.US, "%.1f 秒", seg.outputDurationSec),
         range = 0.5f..20f,
     )
 
@@ -387,7 +387,7 @@ private fun PerClipOptions(
             label = "关键帧位置",
             value = curKeySec,
             onValueChange = { v -> vm.updateClipOverride(seg.source.id) { it.copy(customKeyFrameUs = (v * 1_000_000L).toLong()) } },
-            valueText = String.format(Locale.US, "%.2f s", curKeySec),
+            valueText = String.format(Locale.US, "%.2f 秒", curKeySec),
             range = 0f..durSec,
         )
     }
@@ -529,7 +529,7 @@ internal fun QualityPanel(
                 label = "转场时长",
                 value = s.transitionDurationSec.toFloat(),
                 onValueChange = { v -> vm.updateSettings { it.copy(transitionDurationSec = (v * 10).roundToInt() / 10.0) } },
-                valueText = String.format(Locale.US, "%.1f s", s.transitionDurationSec),
+                valueText = String.format(Locale.US, "%.1f 秒", s.transitionDurationSec),
                 range = 0.1f..1.0f,
             )
         }
@@ -712,7 +712,7 @@ internal fun AudioPanel(
                     label = "淡入 / 淡出",
                     value = m.fadeInSec,
                     onValueChange = { v -> vm.updateSettings { it.copy(music = m.copy(fadeInSec = v, fadeOutSec = v)) } },
-                    valueText = String.format(Locale.US, "%.1f s", m.fadeInSec),
+                    valueText = String.format(Locale.US, "%.1f 秒", m.fadeInSec),
                     range = 0f..3f,
                 )
                 GlassSwitchRow("有背景音乐时自动降低原声", m.duckOriginalAudio) { v ->
@@ -767,7 +767,7 @@ internal fun ExportPanel(
             Text(
                 String.format(
                     Locale.US,
-                    "%.1f s · %dx%d · %d fps · %s · %.1f Mbps · ~%.1f MB",
+                    "%.1f 秒 · %d×%d · 每秒 %d 帧 · %s · %.1f Mbps · 约 %.1f MB",
                     plan?.actualDurationSec ?: s.targetDurationSec,
                     state.outputWidth,
                     state.outputHeight,
@@ -780,13 +780,13 @@ internal fun ExportPanel(
                 fontSize = 12.sp,
             )
             Text(
-                "补帧方式：${caps?.resolvedInterpolationLabel(s.interpolation) ?: "自动"} · 支持快速播放的 MP4",
+                "补帧方式：${caps?.resolvedInterpolationLabel(s.interpolation) ?: "自动"} · MP4 快速起播",
                 color = Color.White.copy(alpha = 0.72f),
                 fontSize = 11.sp,
             )
             if (caps?.isSoftwareOnly(s.codec) == true) {
                 Text(
-                    "此设备将使用软件编码，导出时间较长。",
+                    "本机将使用软件编码，导出时间会更长。",
                     color = Color(0xFFFFB74D),
                     fontSize = 11.sp,
                 )

@@ -139,16 +139,18 @@ fun MagicEraserScreen(
                 .padding(top = insets.calculateTopPadding(), bottom = insets.calculateBottomPadding()),
         ) {
             // ---- Top Liquid Glass Bar ----
+            val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = if (compact) 6.dp else 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 8.dp),
             ) {
                 GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回", onBack, size = 40.dp, overGpuGlass = false)
-                Text("魔法橡皮擦", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
+                Text(if (compact) "橡皮擦" else "魔法橡皮擦", modifier = Modifier.weight(1f),
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
                 GlassIconButton(
                     Icons.AutoMirrored.Rounded.Undo, "撤销",
                     onClick = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); vm.undo() },
@@ -168,6 +170,7 @@ fun MagicEraserScreen(
                     onClick = { showExportDialog = true },
                     enabled = !state.saving && !state.processing && state.currentBitmap != null,
                     shape = CircleShape,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = LumenColors.Gold, contentColor = Color.Black),
                 ) {
                     if (state.saving) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black)
@@ -179,37 +182,24 @@ fun MagicEraserScreen(
             val inpaintModelSpec = ModelCatalog.byKind(ModelKind.INPAINT_LAMA)
             val dlState = inpaintModelSpec?.let { modelStates[it.id] }
             if (state.showModelDownloadBanner && inpaintModelSpec != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 2.dp)
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
                         .liquidGlass(RoundedCornerShape(18.dp), overGpuGlass = false)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Icon(Icons.Rounded.Download, null, tint = LumenColors.Gold, modifier = Modifier.size(18.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (dlState is ModelDownloadState.Downloading) {
-                                "正在下载智能填充模型（${(dlState.progress * 100).toInt()}%）…"
-                            } else {
-                                "当前使用离线快速填充。下载 16 MB 的智能模型，可改善复杂背景的修复效果。"
-                            },
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (dlState is ModelDownloadState.Downloading) {
-                            LinearProgressIndicator(
-                                progress = { dlState.progress },
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                color = LumenColors.Gold,
-                            )
+                    if (dlState is ModelDownloadState.Downloading) {
+                        Text("正在下载智能填充模型 · ${(dlState.progress * 100).toInt()}%", color = Color.White,
+                            style = MaterialTheme.typography.bodySmall)
+                        LinearProgressIndicator(progress = { dlState.progress },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp), color = LumenColors.Gold)
+                    } else {
+                        Text("正使用离线快速填充。下载智能模型可改善复杂背景。", color = Color.White,
+                            style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = vm::dismissModelBanner) { Text("稍后", color = Color.White.copy(.85f)) }
+                            Spacer(Modifier.weight(1f))
+                            GlassChip("下载模型 · 16 MB", true, vm::downloadRecommendedInpaintModel, overGpuGlass = false)
                         }
-                    }
-                    if (dlState !is ModelDownloadState.Downloading) {
-                        GlassChip("下载模型", true, vm::downloadRecommendedInpaintModel, overGpuGlass = false)
-                        TextButton(onClick = vm::dismissModelBanner) { Text("稍后", color = Color.White.copy(0.7f)) }
                     }
                 }
             }
@@ -507,7 +497,7 @@ fun MagicEraserScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 GlassChip("移除背景人物", false, vm::removeAllBackgroundPeople, overGpuGlass = false)
-                                GlassChip("消除污点", false, vm::removeAllDustSpots, overGpuGlass = false)
+                                GlassChip("移除灰尘斑点", false, vm::removeAllDustSpots, overGpuGlass = false)
                                 if (state.hasMask) {
                                     GlassChip("消除所选", true, {
                                         view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -520,7 +510,7 @@ fun MagicEraserScreen(
                                 }
                             }
                             Text(
-                                "长按对比原图，双指可放大至 8 倍 · ${state.delegateLabel}",
+                                "长按对比原图 · 双指放大至 8 倍" + state.delegateLabel.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
                                 color = Color.White.copy(alpha = 0.65f),
                                 style = MaterialTheme.typography.labelSmall,
                             )
@@ -621,7 +611,7 @@ fun MagicEraserScreen(
                             }
                             Text(
                                 if (state.hasMask) "拖动主体，靠近三分线时会自动吸附。完成后点「放置并填充」。"
-                                else "轻点选中主体，再拖到想放的位置。",
+                                else "轻点选中主体，拖动即可移动。",
                                 color = Color.White.copy(0.7f),
                                 style = MaterialTheme.typography.bodySmall,
                             )

@@ -168,7 +168,7 @@ fun LiveToVideoScreen(
 
                     val durText = String.format(
                         Locale.US,
-                        if (state.settings.durationLocked) "已锁定为 %.1f 秒" else "自然时长 · %.1f 秒",
+                        if (state.settings.durationLocked) "已锁定时长 · %.1f 秒" else "自然时长 · %.1f 秒",
                         state.plan?.actualDurationSec ?: state.settings.targetDurationSec,
                     )
                     Row(
@@ -392,7 +392,7 @@ fun LiveToVideoScreen(
                     Text(
                         text = String.format(
                             Locale.US,
-                            "%.1f / %.1f s",
+                            "%.1f / %.1f 秒",
                             state.playheadUs / 1_000_000.0,
                             (state.plan?.actualDurationUs ?: 0L) / 1_000_000.0,
                         ),
@@ -812,7 +812,7 @@ private fun LivePhotoLibraryPickerOverlay(
                             } else if (item.type == MediaType.VIDEO) {
                                 val sec = (item.durationMs / 1000L).coerceAtLeast(1L)
                                 Text(
-                                    "${sec}s",
+                                    "${sec} 秒",
                                     color = Color.White,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
@@ -921,7 +921,7 @@ private fun TimelineSegmentCard(
             )
         }
         Text(
-            text = String.format(Locale.US, "#%d · %.1fs", seg.index + 1, seg.outputDurationSec),
+            text = String.format(Locale.US, "%d · %.1f 秒", seg.index + 1, seg.outputDurationSec),
             color = Color.White,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,

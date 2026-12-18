@@ -223,7 +223,7 @@ class AudioPipeline @Inject constructor(
                     ?: continue
                 if (raw.isEmpty()) continue
                 if (seg.speed < 0.5f || seg.speed > 2.0f) {
-                    notes += "Clip ${seg.index + 1}: audio pitch preservation disabled at ${"%.2f".format(seg.speed)}× speed"
+                    notes += "片段 ${seg.index + 1} 在 ${"%.2f".format(seg.speed)} 倍速下不保留原音调"
                 }
                 val stretched = timeStretchStereo(raw, seg.speed)
                 mixSegmentIntoTimeline(mix, totalFrames, stretched, seg, origGain)

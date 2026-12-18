@@ -415,7 +415,7 @@ object TimelinePlanner {
 
         // Still-only clip: full duration is a still hold with Ken Burns
         if (source.stillOnlyFallback) {
-            val label = String.format(Locale.US, "hold %.1f s", outDurUs / 1_000_000.0)
+            val label = String.format(Locale.US, "定格 %.1f 秒", outDurUs / 1_000_000.0)
             return TimelineSegment(
                 index = index,
                 source = source,
@@ -455,7 +455,7 @@ object TimelinePlanner {
                 else -> SegmentPlaybackMode.NORMAL
             }
             val label = when {
-                spd < 0.98f -> String.format(Locale.US, "%.2g× slow", spd)
+                spd < 0.98f -> String.format(Locale.US, "慢放 %.2g×", spd)
                 spd > 1.02f -> String.format(Locale.US, "%.2g×", spd)
                 else -> "1.0×"
             }
@@ -488,7 +488,7 @@ object TimelinePlanner {
                 transitionIn = transIn, transitionInUs = transInUs,
                 transitionOut = transOut, transitionOutUs = transOutUs,
                 playbackMode = SegmentPlaybackMode.STILL_HOLD,
-                label = String.format(Locale.US, "hold %.1f s", holdUs / 1_000_000.0),
+                label = String.format(Locale.US, "定格 %.1f 秒", holdUs / 1_000_000.0),
                 overrides = overrides,
                 timelineStartUs = timelineStartUs, timelineEndUs = timelineEndUs,
             )
@@ -518,7 +518,7 @@ object TimelinePlanner {
                     transitionIn = transIn, transitionInUs = transInUs,
                     transitionOut = transOut, transitionOutUs = transOutUs,
                     playbackMode = SegmentPlaybackMode.NORMAL,
-                    label = "1× live",
+                    label = "实况 1 次",
                     overrides = overrides,
                     timelineStartUs = timelineStartUs, timelineEndUs = timelineEndUs,
                 )
@@ -564,7 +564,7 @@ object TimelinePlanner {
                 transitionIn = transIn, transitionInUs = transInUs,
                 transitionOut = transOut, transitionOutUs = transOutUs,
                 playbackMode = SegmentPlaybackMode.TRIMMED,
-                label = "trimmed", overrides = overrides,
+                label = "已裁剪", overrides = overrides,
                 timelineStartUs = timelineStartUs, timelineEndUs = timelineEndUs,
             )
         }
@@ -601,7 +601,7 @@ object TimelinePlanner {
                 transitionIn = transIn, transitionInUs = transInUs,
                 transitionOut = transOut, transitionOutUs = transOutUs,
                 playbackMode = SegmentPlaybackMode.LOOP,
-                label = "${loops}× live",
+                label = "实况 ${loops} 次",
                 overrides = overrides,
                 timelineStartUs = timelineStartUs, timelineEndUs = timelineEndUs,
             )
@@ -622,7 +622,7 @@ object TimelinePlanner {
                 transitionIn = transIn, transitionInUs = transInUs,
                 transitionOut = transOut, transitionOutUs = transOutUs,
                 playbackMode = SegmentPlaybackMode.STILL_HOLD,
-                label = "1× live",
+                label = "实况 1 次",
                 overrides = overrides,
                 timelineStartUs = timelineStartUs, timelineEndUs = timelineEndUs,
             )
@@ -641,7 +641,7 @@ object TimelinePlanner {
                 transitionIn = transIn, transitionInUs = transInUs,
                 transitionOut = transOut, transitionOutUs = transOutUs,
                 playbackMode = SegmentPlaybackMode.BOUNCE,
-                label = "1.0× bounce", overrides = overrides,
+                label = "往返播放", overrides = overrides,
                 timelineStartUs = timelineStartUs, timelineEndUs = timelineEndUs,
             )
         }
@@ -658,7 +658,7 @@ object TimelinePlanner {
                 transitionIn = transIn, transitionInUs = transInUs,
                 transitionOut = transOut, transitionOutUs = transOutUs,
                 playbackMode = SegmentPlaybackMode.SLOW_MOTION,
-                label = String.format(Locale.US, "%.2g× slow", spd), overrides = overrides,
+                label = String.format(Locale.US, "慢放 %.2g×", spd), overrides = overrides,
                 timelineStartUs = timelineStartUs, timelineEndUs = timelineEndUs,
             )
         }
@@ -675,7 +675,7 @@ object TimelinePlanner {
                 transitionIn = transIn, transitionInUs = transInUs,
                 transitionOut = transOut, transitionOutUs = transOutUs,
                 playbackMode = SegmentPlaybackMode.STILL_HOLD,
-                label = String.format(Locale.US, "hold %.1f s", holdUs / 1_000_000.0),
+                label = String.format(Locale.US, "定格 %.1f 秒", holdUs / 1_000_000.0),
                 overrides = overrides,
                 timelineStartUs = timelineStartUs, timelineEndUs = timelineEndUs,
             )
@@ -692,7 +692,7 @@ object TimelinePlanner {
             transitionIn = transIn, transitionInUs = transInUs,
             transitionOut = transOut, transitionOutUs = transOutUs,
             playbackMode = SegmentPlaybackMode.STILL_HOLD,
-            label = String.format(Locale.US, "hold %.1f s", holdUs / 1_000_000.0),
+            label = String.format(Locale.US, "定格 %.1f 秒", holdUs / 1_000_000.0),
             overrides = overrides,
             timelineStartUs = timelineStartUs, timelineEndUs = timelineEndUs,
         )

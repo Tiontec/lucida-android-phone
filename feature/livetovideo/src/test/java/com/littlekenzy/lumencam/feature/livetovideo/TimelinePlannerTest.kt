@@ -290,7 +290,7 @@ class TimelinePlannerTest {
         assertExactWithinOneFrame(12.0, plan.actualDurationUs, 30)
         val seg = plan.segments.first()
         assertEquals(4, seg.loopCount)
-        assertEquals("4× live", seg.label)
+        assertEquals("实况 4 次", seg.label)
         assertTrue("Per-cycle photo hold should be ~1.1 s, got ${seg.holdDurationUs}", seg.holdDurationUs in 950_000L..1_150_000L)
         assertTrue("Must play forward (no boomerang)", !seg.bounce)
 

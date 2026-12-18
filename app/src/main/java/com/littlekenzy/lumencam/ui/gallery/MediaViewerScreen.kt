@@ -70,8 +70,6 @@ import com.littlekenzy.lumencam.designsystem.theme.CameraGlassTheme
 import com.littlekenzy.lumencam.designsystem.theme.LumenColors
 import com.littlekenzy.lumencam.domain.model.MediaItem
 import com.littlekenzy.lumencam.domain.model.MediaType
-import java.text.DateFormat
-import java.util.Date
 
 /** Full-screen pager: zoomable photos, Live Photo motion on long-press, video playback. */
 @Composable
@@ -204,23 +202,7 @@ fun MediaViewerScreen(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
         )
     }
-    if (showInfo && current != null) {
-        AlertDialog(
-            onDismissRequest = { showInfo = false },
-            title = { Text(current.displayName) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(DateFormat.getDateTimeInstance().format(Date(current.dateTakenMs)))
-                    if (current.width > 0) Text("${current.width} × ${current.height}")
-                    Text("%.1f MB · %s".format(current.sizeBytes / 1_048_576f, current.mimeType))  // MIME 类型标识保留
-                    if (current.type == MediaType.VIDEO) Text("时长 ${formatDuration(current.durationMs)}")
-                    if (current.rawCompanionUri != null) Text("已保存 RAW（DNG）配套文件")
-                    if (current.isLive) Text("动态照片（内嵌视频）")
-                }
-            },
-            confirmButton = { TextButton(onClick = { showInfo = false }) { Text("确定") } },
-        )
-    }
+    if (showInfo && current != null) MediaDetails(current) { showInfo = false }
 }
 
 @Composable
