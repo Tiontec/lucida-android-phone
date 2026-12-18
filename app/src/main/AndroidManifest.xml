@@ -62,6 +62,10 @@
             the GPU pipeline alive across those changes.
         -->
         <activity
+            android:name=".ui.panorama.PanoramaActivity"
+            android:screenOrientation="portrait"
+            android:exported="false" />
+        <activity
             android:name=".ui.camera.DualCaptureActivity"
             android:screenOrientation="portrait"
             android:exported="false" />

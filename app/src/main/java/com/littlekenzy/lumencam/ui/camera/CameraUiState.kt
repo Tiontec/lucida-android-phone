@@ -48,7 +48,7 @@ data class CameraUiState(
     val capturing: Boolean = false,
     val liveCapturing: Boolean = false,
     val burstCount: Int = 0,
-    /** 短提示（如「360° 全景 暂未加入」），展示一次后由 VM 清空。 */
+    /** 短提示（如「电影模式 暂未加入」），展示一次后由 VM 清空。 */
     val toast: String? = null,
     val countdown: Int? = null,
     val lastMedia: MediaItem? = null,

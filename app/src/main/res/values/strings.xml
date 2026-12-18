@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">澄影相机</string>
-    <string name="installed_changes">• 相册可浏览系统授权范围内的手机照片和视频，支持双指缩放 2 至 6 列。\n\n• 点击取景器左上角展开拍摄参数卡片，可选分辨率、帧率、照片格式、画质和画幅。\n\n• 修复支持 24 帧的镜头选择后仍按 30 帧录制的问题。</string>
+    <string name="installed_changes">• 新增 360° 全景，支持圆圈定位、圆圈加定格、无陀螺仪空间分格三种拍摄方式。\n\n• 支持 .sphere 文件互通、原片补拍、草稿和球形环视。\n\n• 支持 2:1 图片导入、GPano 全景 JPG 与小行星图片导出。</string>
 </resources>

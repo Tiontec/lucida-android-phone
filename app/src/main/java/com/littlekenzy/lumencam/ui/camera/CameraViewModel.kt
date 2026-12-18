@@ -730,7 +730,7 @@ class CameraViewModel @Inject constructor(
         viewModelScope.launch { settingsRepo.update(transform) }
     }
 
-    /** 暂未加入的功能（360° 全景 / 皮肤 / 电影模式）：提示而不是静默。 */
+    /** 暂未加入的功能（皮肤 / 电影模式）：提示而不是静默。 */
     fun onUnavailableFeature(name: String) {
         _state.update { it.copy(toast = "$name 暂未加入，敬请期待") }
     }

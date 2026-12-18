@@ -266,8 +266,7 @@ private fun handleAction(
         QuickAction.PALETTE -> vm.onTogglePanel(if (vm.state.value.panel == CameraPanel.ADJUST) CameraPanel.CURVES else CameraPanel.ADJUST)
         QuickAction.ASPECT -> vm.onCycleAspect()
         QuickAction.TIMER -> vm.onCycleTimer()
-        QuickAction.PANORAMA -> vm.onUnavailableFeature("360° 全景")
-        QuickAction.DUAL_CAMERA -> {
+        QuickAction.PANORAMA, QuickAction.DUAL_CAMERA -> {
             if (vm.state.value.isRecording || vm.state.value.capturing) {
                 android.widget.Toast.makeText(context, "请先结束当前拍摄", android.widget.Toast.LENGTH_SHORT).show()
             } else {
@@ -275,7 +274,8 @@ private fun handleAction(
                 vm.onStop {
                     val host = context as? android.app.Activity
                     if (host == null || (!host.isFinishing && !host.isDestroyed && host.hasWindowFocus())) {
-                        context.startActivity(android.content.Intent(context, DualCaptureActivity::class.java))
+                        val screen = if (action == QuickAction.PANORAMA) com.littlekenzy.lumencam.ui.panorama.PanoramaActivity::class.java else DualCaptureActivity::class.java
+                        context.startActivity(android.content.Intent(context, screen))
                     } else if (!host.isFinishing && !host.isDestroyed) vm.onStart()
                 }
             }
