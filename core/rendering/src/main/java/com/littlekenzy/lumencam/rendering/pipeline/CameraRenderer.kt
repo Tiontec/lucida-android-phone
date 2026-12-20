@@ -12,6 +12,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
+import com.littlekenzy.lumencam.domain.camera.Ace5Preview
 import com.littlekenzy.lumencam.domain.camera.PreviewInput
 import com.littlekenzy.lumencam.domain.camera.PreviewTarget
 import com.littlekenzy.lumencam.domain.model.ActiveLut3DRegistry
@@ -129,7 +130,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
     private var copyProgram = 0
     private lateinit var copyU: Uniforms
 
-    private class Input(val id: Long, val tex: Int, val st: SurfaceTexture, val surface: Surface, val w: Int, val h: Int)
+    private class Input(val id: Long, val tex: Int, val st: SurfaceTexture, val surface: Surface, val w: Int, val h: Int, val guardTextureBounds: Boolean)
 
     private val inputs = HashMap<Long, Input>()
     private var active: Input? = null
@@ -422,7 +423,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
 
     // ------------------------------------------------------------ PreviewTarget
 
-    override suspend fun acquireInput(width: Int, height: Int): PreviewInput =
+    override suspend fun acquireInput(width: Int, height: Int, guardTextureBounds: Boolean): PreviewInput =
         suspendCancellableCoroutine { cont ->
             handler.post {
                 try {
@@ -430,7 +431,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
                     val tex = GlUtil.createOesTexture()
                     val st = SurfaceTexture(tex)
                     st.setDefaultBufferSize(width, height)
-                    val input = Input(nextId.getAndIncrement(), tex, st, Surface(st), width, height)
+                    val input = Input(nextId.getAndIncrement(), tex, st, Surface(st), width, height, guardTextureBounds)
                     st.setOnFrameAvailableListener({ onFrameAvailable(input) }, handler)
                     inputs[input.id] = input
                     active = input
@@ -483,6 +484,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
         if (input !== active) return
         input.st.getTransformMatrix(texMatrix)
         normalizeTexMatrix(texMatrix)
+        if (input.guardTextureBounds) Ace5Preview.boundTexture(texMatrix)
         frameTimestampNs = input.st.timestamp
         if (!hasFrame) Log.d(TAG, "first frame ${input.w}x${input.h}")
         hasFrame = true

@@ -35,6 +35,7 @@ import com.littlekenzy.lumencam.domain.camera.CameraOperationException
 import com.littlekenzy.lumencam.domain.camera.CameraSessionState
 import com.littlekenzy.lumencam.domain.camera.CapturedPhoto
 import com.littlekenzy.lumencam.domain.camera.ExposureInfo
+import com.littlekenzy.lumencam.domain.camera.Ace5Preview
 import com.littlekenzy.lumencam.domain.camera.PreviewInput
 import com.littlekenzy.lumencam.domain.camera.PreviewTarget
 import com.littlekenzy.lumencam.domain.model.AspectRatioMode
@@ -180,6 +181,18 @@ class Camera2Controller(
                 }
             }
 
+            val guardEdges = Ace5Preview.applies(
+                Build.MODEL, config.mode, config.lens.facing, caps?.zoomRange?.lower ?: 1f,
+            )
+            val choices = if (guardEdges) {
+                Ace5Preview.candidates(
+                    previewSize.width to previewSize.height,
+                    surfaceSizes?.map { it.width to it.height }.orEmpty(),
+                    requestedMaxLong,
+                ).map { (w,h) -> Size(w,h) }
+            } else listOf(previewSize)
+            if (guardEdges) Log.i(TAG, "PKG110 rear preview: $previewSize -> $choices")
+            previewSize = choices.first()
             effectiveTargetFps = resolveEffectiveFps(map, previewSize, config.targetFps)
 
             val dev = openCamera(id, h)
@@ -187,7 +200,7 @@ class Camera2Controller(
 
             // Try requested resolution first (using ConstrainedHighSpeed when needed for true 60 fps
             // on phones whose standard AE ranges omit fixed [60, 60]); fall back cleanly if rejected.
-            var inp = target.acquireInput(previewSize.width, previewSize.height)
+            var inp = target.acquireInput(previewSize.width, previewSize.height, guardEdges)
             input = inp
             pushStreamTransform()
 
@@ -203,6 +216,28 @@ class Camera2Controller(
                     Log.w(TAG, "High-speed 60fps session rejected, falling back to standard TEMPLATE_RECORD", t)
                     createSession(dev, listOf(inp.surface), h)
                 }
+            } else if (choices.size > 1) {
+                // Keep JPEG and RAW readers intact; only renegotiate the preview stream.
+                var attempt = 0
+                suspend fun openPreview(): CameraCaptureSession {
+                    while (true) {
+                        try {
+                            return createSession(dev, listOfNotNull(inp.surface, jpegReader?.surface, rawReader?.surface), h)
+                        } catch (error: Exception) {
+                            if (error !is CameraOperationException && error !is IllegalArgumentException) throw error
+                            if (++attempt >= choices.size) throw error
+                            Log.w(TAG, "Rejected preview $previewSize, trying ${choices[attempt]}", error)
+                            target.releaseInput(inp)
+                            input = null
+                            previewSize = choices[attempt]
+                            effectiveTargetFps = resolveEffectiveFps(map, previewSize, config.targetFps)
+                            inp = target.acquireInput(previewSize.width, previewSize.height, guardEdges)
+                            input = inp
+                            pushStreamTransform()
+                        }
+                    }
+                }
+                openPreview()
             } else {
                 try {
                     val surfaces = listOfNotNull(inp.surface, jpegReader?.surface, rawReader?.surface)
