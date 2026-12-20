@@ -40,13 +40,15 @@ internal data class LibraryFilter(
     }
 }
 
+private val capturedName = Regex("""^LUMEN_(?:VID_)?[0-9]{8}_[0-9]{6}_[0-9]{3}(?:_MP)?(?: [(][0-9]+[)])?[.][a-z0-9]+$""",RegexOption.IGNORE_CASE)
+
 private const val WEEK = 604800000L
 
 private fun MediaItem.belongs(group: String, now: Long): Boolean = when (group) {
     "个人收藏" -> favorite
     "最近 7 天" -> dateTakenMs in (now-WEEK)..now
     "澄影相册" -> inAppAlbum
-    "由澄影拍摄" -> inAppAlbum && displayName.startsWith("LUMEN_",ignoreCase=true)
+    "由澄影拍摄" -> inAppAlbum && capturedName.matches(displayName)
     "视频" -> type == MediaType.VIDEO
     "实况照片" -> isLive
     "照片" -> type == MediaType.PHOTO && !isLive

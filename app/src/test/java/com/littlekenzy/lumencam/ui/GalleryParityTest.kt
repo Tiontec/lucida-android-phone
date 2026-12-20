@@ -10,6 +10,16 @@ class GalleryParityTest {
     private fun photo(id: Long, date: Long) =
         MediaItem(id,"content://example/$id",MediaType.PHOTO,"IMG_$id.jpg","image/jpeg",date,320,480)
 
+    @Test fun cameraSourceExcludesImportsAndEdits() {
+        val shot = photo(1,1).copy(displayName="LUMEN_20261220_110012_123.jpg",inAppAlbum=true)
+        val live = shot.copy(id=2,displayName="LUMEN_20261220_110012_123_MP.jpg")
+        val index = GalleryIndex(listOf(shot, live, shot.copy(id=3,inAppAlbum=false),
+            shot.copy(id=4,displayName="LUMEN_EDIT_20261220_110012_123.jpg"),
+            shot.copy(id=5,displayName="IMPORT_20261220_110012_123.jpg")))
+        assertEquals(listOf(shot,live),index.filter(LibraryFilter(category="由澄影拍摄")))
+        assertEquals(5,index.filter(LibraryFilter()).size)
+    }
+
     @Test fun sparseYearsAndLongMonthsKeepOriginalPositions() {
         for (count in 1..31) {
             val photos = (count downTo 1).map { photo(it.toLong(),GregorianCalendar(2026,0,it).timeInMillis) }
