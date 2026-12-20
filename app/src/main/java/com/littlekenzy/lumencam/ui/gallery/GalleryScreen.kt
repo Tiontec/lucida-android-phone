@@ -102,6 +102,7 @@ import com.littlekenzy.lumencam.ui.permissions.Permissions
  * Built-in gallery for the "液态相机" album: adaptive grid, LIVE / RAW / video badges,
  * long-press a Live Photo to play its motion inline, select mode for share/delete.
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun GalleryScreen(
     onBack: () -> Unit,
@@ -128,18 +129,39 @@ fun GalleryScreen(
     var period by rememberSaveable { mutableStateOf(2) }
     val filtered = state.items
     var selectionMode by rememberSaveable { mutableStateOf(false) }
+    var returnTab by rememberSaveable { mutableStateOf(0) }
+    var positioned by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.filter,filtered.isEmpty()) {
+        if (filtered.isNotEmpty() && !positioned) {
+            grid.requestScrollToItem(filtered.lastIndex)
+            positioned = true
+        }
+    }
     fun browse(filter: LibraryFilter) {
+        if (tab != 0) returnTab = tab
+        if (filter == LibraryFilter()) returnTab = 0
+        positioned = false
         vm.browse(filter)
         tab = 0; period = 2; selectionMode = false
-        grid.requestScrollToItem(0)
+        if (filter == state.filter && filtered.isNotEmpty()) {
+            grid.requestScrollToItem(filtered.lastIndex)
+            positioned = true
+        }
     }
+    var focusId by rememberSaveable { mutableStateOf<Long?>(null) }
     fun changePeriod(next: Int, day: DayCover? = null) {
         val current = when (period) {
             0 -> state.timeline.years.getOrNull(years.firstVisibleItemIndex)?.covers?.firstOrNull()
             1 -> state.timeline.months.getOrNull(months.firstVisibleItemIndex)?.covers?.firstOrNull()
             else -> null
         }
-        val anchor = day ?: current
+        val visible = grid.layoutInfo.visibleItemsInfo
+        val index = visible.getOrNull(visible.size/2)?.index ?: grid.firstVisibleItemIndex
+        val source = if (period == 2) filtered.getOrNull(index)?.let { entry ->
+            state.timeline.dates[entry.id]?.let { DayCover(it,index) }
+        } else current
+        val anchor = day ?: source
+        focusId = anchor?.let { filtered.getOrNull(it.position)?.id }
         val date = anchor?.date ?: filtered.getOrNull(grid.firstVisibleItemIndex)?.let { state.timeline.dates[it.id] } ?: 0
         when (next) {
             0 -> years.requestScrollToItem(state.timeline.rowFor(0,date))
@@ -193,6 +215,11 @@ fun GalleryScreen(
         when {
             selecting -> { selectionMode = false; vm.clearSelection() }
             tab != 0 -> tab = 0
+            returnTab != 0 -> {
+                val origin = returnTab
+                browse(LibraryFilter())
+                tab = origin
+            }
             period != 2 -> changePeriod(2)
             state.filter != LibraryFilter() -> browse(LibraryFilter())
             else -> onBack()
@@ -210,7 +237,8 @@ fun GalleryScreen(
             enabled = state.groups.isNotEmpty(),
             background = Color.Black,
             photos = { recording ->
-                AnimatedContent(targetState=page, modifier=Modifier.fillMaxSize().then(recording),
+                SharedTransitionLayout(Modifier.fillMaxSize().then(recording)) {
+                AnimatedContent(targetState=page, modifier=Modifier.fillMaxSize(),
                     transitionSpec={
                         if (reduceMotion) return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
                         val deeper = targetState > initialState
@@ -218,6 +246,12 @@ fun GalleryScreen(
                         (fadeIn(tween(235)) + scaleIn(tween(330),initialScale=if (deeper) scale else 1f/scale))
                             .togetherWith(fadeOut(tween(170)) + scaleOut(tween(290),targetScale=if (deeper) 1f/scale else scale))
                     },label="图库层级") { target ->
+                    val visibility = this
+                    val photo: @Composable (Long)->Modifier = { id ->
+                        if (reduceMotion || target > 2 || (target == 2 && columns > 8)) Modifier
+                        else Modifier.sharedElement(rememberSharedContentState(id),visibility,
+                            boundsTransform={ _,_ -> tween(360) })
+                    }
                     when {
                         state.loading -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { CircularProgressIndicator() }
                         state.groups.isEmpty() -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
@@ -229,7 +263,7 @@ fun GalleryScreen(
                             TextButton(onClick={browse(LibraryFilter())}) { Text("没有匹配项 · 显示全部",color=ChengyingUi.Accent) }
                         }
                         target < 2 -> PeriodCards(state,target == 0,if (target == 0) years else months,
-                            contentPadding, open={ day -> changePeriod(target+1,day) },
+                            contentPadding, photo, focusId, open={ day -> changePeriod(target+1,day) },
                             filter={ day,level -> browse(state.filter.copy(date=day.date,precision=level)) })
                         else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
@@ -272,7 +306,7 @@ fun GalleryScreen(
                 ) {
                     items(filtered, key = { it.id }, contentType = { it.type }) { item ->
                         GalleryCell(
-                            item = item, columns = columns,
+                            item = item, columns = columns, imageMotion = photo(item.id),
                             selected = item.id in selection,
                             selecting = selecting,
                             onClick = { if (selecting) vm.toggleSelection(item.id) else onOpen(item) },
@@ -282,13 +316,18 @@ fun GalleryScreen(
                 }
                     }
                 }
+                }
             },
         ) {
             Box(Modifier.fillMaxWidth().height(insets.calculateTopPadding()+80.dp)
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(.92f),Color.Black.copy(.66f),Color.Transparent))))
             Row(Modifier.fillMaxWidth().padding(top=insets.calculateTopPadding()+6.dp,start=10.dp,end=8.dp),
                 verticalAlignment=Alignment.CenterVertically) {
-                GlassIconButton(Icons.Rounded.KeyboardArrowDown,"返回",{ leave() },overGpuGlass=false,tint=Color.White)
+                if (tab == 0 && returnTab != 0 && !selecting) {
+                    TextButton(onClick={ leave() }) {
+                        Text(if (returnTab == 1) "‹ 精选集" else "‹ 搜索",color=ChengyingUi.Accent)
+                    }
+                } else GlassIconButton(Icons.Rounded.KeyboardArrowDown,"返回",{ leave() },overGpuGlass=false,tint=Color.White)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f).clickable(enabled=!selecting && tab==0) {
                     if (state.filter != LibraryFilter()) browse(LibraryFilter())
@@ -372,7 +411,7 @@ fun GalleryScreen(
 
 @Composable
 private fun GalleryCell(
-    item: MediaItem, columns: Int,
+    item: MediaItem, columns: Int, imageMotion: Modifier,
     selected: Boolean,
     selecting: Boolean,
     onClick: () -> Unit,
@@ -478,7 +517,7 @@ private fun GalleryCell(
             model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(imageMotion),
         )
         if (playingLive && item.isLive) {
             LivePhotoOverlay(item = item, playing = true, modifier = Modifier.fillMaxSize(), fillCrop = true)

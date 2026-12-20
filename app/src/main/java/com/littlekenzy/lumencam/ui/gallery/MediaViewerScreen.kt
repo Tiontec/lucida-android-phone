@@ -149,7 +149,7 @@ fun MediaViewerScreen(
                             MediaType.PHOTO -> ZoomablePhoto(
                                 item = item,
                                 isCurrentPage = page == pager.settledPage && scrub == null && resumed && !pager.isScrollInProgress,
-                                autoPreview = !reduce,
+                                autoPreview = !reduce, onDismiss = onBack,
                                 playOnce = if (page == pager.currentPage) playOnce else 0,
                                 onTap = { chromeVisible = !chromeVisible },
                                 onLivePlayingChanged = { if (page == pager.currentPage) playingLive = it },
@@ -250,7 +250,7 @@ fun MediaViewerScreen(
 private fun ZoomablePhoto(
     item: MediaItem,
     isCurrentPage: Boolean,
-    autoPreview: Boolean,
+    autoPreview: Boolean, onDismiss: () -> Unit,
     playOnce: Int,
     onTap: () -> Unit,
     onLivePlayingChanged: (Boolean) -> Unit,
@@ -258,6 +258,11 @@ private fun ZoomablePhoto(
     var scale by remember(item.id) { mutableFloatStateOf(1f) }
     var offset by remember(item.id) { mutableStateOf(Offset.Zero) }
     var playLive by remember(item.id) { mutableStateOf(false) }
+    val dismiss by rememberUpdatedState(onDismiss)
+    var pull by remember(item.id) { mutableFloatStateOf(0f) }
+    val release by androidx.compose.animation.core.animateFloatAsState(pull,
+        animationSpec=if (pull > 0) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(185),
+        label="下拉返回")
     val currentItem by rememberUpdatedState(item)
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnLiveChanged by rememberUpdatedState(onLivePlayingChanged)
@@ -275,6 +280,31 @@ private fun ZoomablePhoto(
         Modifier
             .fillMaxSize()
             .pointerInput(item.id) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed=false)
+                    if (scale > 1.01f || playLive) return@awaitEachGesture
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val c = event.changes.singleOrNull() ?: break
+                            if (c.isConsumed || scale > 1.01f || playLive) break
+                            val delta = c.position-down.position
+                            if (!c.pressed) {
+                                if (pull > minOf(124.dp.toPx(),size.height*.2f) ||
+                                    (pull > 48.dp.toPx() && c.uptimeMillis-down.uptimeMillis < 220)) dismiss()
+                                break
+                            }
+                            if (pull == 0f) {
+                                if (delta.getDistance() < viewConfiguration.touchSlop) continue
+                                if (delta.y <= kotlin.math.abs(delta.x)*1.25f) break
+                            }
+                            c.consume()
+                            pull = delta.y.coerceAtLeast(0f)
+                        }
+                    } finally { pull = 0f }
+                }
+            }
+            .pointerInput(item.id) {
                 val holdSlop = 28.dp.toPx()
                 val tapSlop = viewConfiguration.touchSlop
                 var lastTapTime = 0L
@@ -288,7 +318,7 @@ private fun ZoomablePhoto(
                     val endedEarly = withTimeoutOrNull(240L) {
                         while (true) {
                             val event = awaitPointerEvent()
-                            if (event.changes.size >= 2) {
+                            if (event.changes.size >= 2 || event.changes.any { it.isConsumed }) {
                                 multi = true
                                 return@withTimeoutOrNull true
                             }
@@ -323,7 +353,14 @@ private fun ZoomablePhoto(
                     }
                 }
             }
-            .transformable(transform, canPan = { scale > 1f }),
+            .transformable(transform, canPan = { scale > 1f })
+            .graphicsLayer {
+                val progress = (release / size.height.coerceAtLeast(1f)).coerceIn(0f,1f)
+                translationY = release
+                scaleX = 1f-progress*.42f
+                scaleY = scaleX
+                alpha = 1f-progress*.55f
+            },
         contentAlignment = Alignment.Center,
     ) {
         val viewerContext = LocalContext.current

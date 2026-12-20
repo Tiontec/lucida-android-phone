@@ -91,8 +91,12 @@ internal fun AlbumDock(tab: Int, period: Int, onTab: (Int)->Unit, onPeriod: (Int
 @Composable
 internal fun PeriodCards(
     data: GalleryState, annual: Boolean, list: LazyListState, padding: PaddingValues,
-    open: (DayCover)->Unit, filter: (DayCover,Int)->Unit,
+    photo: @Composable (Long)->Modifier, focusId: Long?, open: (DayCover)->Unit, filter: (DayCover,Int)->Unit,
 ) {
+    val focused = remember(data.items,focusId) {
+        val position = if (focusId == null) -1 else data.items.indexOfFirst { it.id == focusId }
+        if (position < 0) null else data.timeline.dates[focusId]?.let { DayCover(it,position) }
+    }
     val cards = if (annual) data.timeline.years else data.timeline.months
     if (cards.isEmpty()) {
         Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Text("暂无可用日期", color=Color.LightGray) }
@@ -115,14 +119,15 @@ internal fun PeriodCards(
                     val full = maxWidth
                     val n = row.covers.size
                     val tile: @Composable (Int,Dp,Dp) -> Unit = { index,w,h ->
-                        val day = row.covers[index]
+                        val original = row.covers[index]
+                        val day = focused?.takeIf { if (annual) it.year == original.year else it.date == original.date } ?: original
                         val entry = data.items[day.position]
                         Box(Modifier.size(w,h).clip(RoundedCornerShape(if (annual) 13.dp else 8.dp))
                             .background(Color(0xFF222225)).combinedClickable(
                                 onClickLabel=if (annual) "查看月份" else "定位到当天",
                                 onClick={ open(day) },onLongClickLabel=if (annual) "筛选全年" else "筛选当天",
                                 onLongClick={ filter(day,if (annual) 0 else 2) })) {
-                            AlbumThumbnail(entry,maxOf(w,h),Modifier.fillMaxSize())
+                            AlbumThumbnail(entry,maxOf(w,h),Modifier.fillMaxSize().then(photo(entry.id)))
                             Box(Modifier.fillMaxWidth().height(if (annual) 98.dp else 54.dp)
                                 .background(Brush.verticalGradient(listOf(shade,Color.Transparent))))
                             Text(if (annual) day.yearLabel else "${day.day}日",

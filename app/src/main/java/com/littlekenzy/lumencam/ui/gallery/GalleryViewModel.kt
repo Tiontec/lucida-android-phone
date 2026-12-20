@@ -84,9 +84,9 @@ class GalleryViewModel @Inject constructor(
         .combine(filter) { index, filter -> index to filter }
         .mapLatest { (index, filter) ->
             val result = withContext(Dispatchers.Default) {
-                val visible = index.filter(filter)
+                val visible = index.filter(filter).asReversed()
                 GalleryState(false,visible,index.groups,
-                    if (visible === index.all) index.timeline else index.makeTimeline(visible),filter)
+                    index.makeTimeline(visible),filter)
             }
             if (_selection.value.isNotEmpty()) {
                 val valid = result.items.mapTo(hashSetOf()) { it.id }
