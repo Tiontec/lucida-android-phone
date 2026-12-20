@@ -1,6 +1,18 @@
 package com.littlekenzy.lumencam.ui.gallery
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -108,39 +120,39 @@ fun GalleryScreen(
     var hasReadAccess by remember { mutableStateOf(hasFullAccess()) }
     var asked by rememberSaveable { mutableStateOf(false) }
     val grid = rememberLazyGridState()
-    var month by rememberSaveable { mutableStateOf("") }
-    var dates by rememberSaveable { mutableStateOf(false) }
-    val filtered = state.months[month] ?: state.items
-    LaunchedEffect(state.months, month) {
-        if (!state.loading && month.isNotEmpty() && month !in state.months) month = ""
+    val years = rememberLazyListState()
+    val months = rememberLazyListState()
+    val collections = rememberLazyListState()
+    val search = rememberLazyListState()
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var period by rememberSaveable { mutableStateOf(2) }
+    val filtered = state.items
+    var selectionMode by rememberSaveable { mutableStateOf(false) }
+    fun browse(filter: LibraryFilter) {
+        vm.browse(filter)
+        tab = 0; period = 2; selectionMode = false
+        grid.requestScrollToItem(0)
     }
-    if (dates) {
-        val labels = listOf("") + state.months.keys
-        AlertDialog(
-            onDismissRequest = { dates = false },
-            title = { Text("按月份查看") },
-            text = {
-                LazyColumn(Modifier.fillMaxWidth()) {
-                    items(labels.size, key = { labels[it] }) { index ->
-                        val key = labels[index]
-                        val count = state.months[key]?.size ?: state.items.size
-                        Text("${key.ifBlank { "全部照片和视频" }} · $count 项",
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                month = key
-                                dates = false
-                                grid.requestScrollToItem(0)
-                            }.padding(vertical = 13.dp),
-                            color = if (key == month) ChengyingUi.Accent else MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { dates = false }) { Text("关闭") } },
-        )
+    fun changePeriod(next: Int, day: DayCover? = null) {
+        val current = when (period) {
+            0 -> state.timeline.years.getOrNull(years.firstVisibleItemIndex)?.covers?.firstOrNull()
+            1 -> state.timeline.months.getOrNull(months.firstVisibleItemIndex)?.covers?.firstOrNull()
+            else -> null
+        }
+        val anchor = day ?: current
+        val date = anchor?.date ?: filtered.getOrNull(grid.firstVisibleItemIndex)?.let { state.timeline.dates[it.id] } ?: 0
+        when (next) {
+            0 -> years.requestScrollToItem(state.timeline.rowFor(0,date))
+            1 -> months.requestScrollToItem(state.timeline.rowFor(1,date))
+            else -> if (anchor != null) grid.requestScrollToItem(anchor.position)
+        }
+        period = next
     }
     var columns by rememberSaveable { mutableStateOf(4) }
     LifecycleResumeEffect(vm) {
-        hasReadAccess = hasFullAccess()
-        vm.refresh()
+        val next = hasFullAccess()
+        if (hasReadAccess != next) vm.refresh()
+        hasReadAccess = next
         onPauseOrDispose { }
     }
     val readLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -162,33 +174,70 @@ fun GalleryScreen(
     LaunchedEffect(Unit) {
         vm.deleteRequests.collect { deleteLauncher.launch(IntentSenderRequest.Builder(it).build()) }
     }
-    val selecting = selection.isNotEmpty()
+    val selecting = selectionMode || selection.isNotEmpty()
     val insets = WindowInsets.safeDrawing.asPaddingValues()
-
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        if (state.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
-        if (!state.loading && state.items.isEmpty()) {
-            EmptyGallery(
-                showPermissionHint = !hasReadAccess,
-                onGrant = { readLauncher.launch(Permissions.READ_MEDIA) },
-                modifier = Modifier.align(Alignment.Center),
-            )
+    val wide = LocalConfiguration.current.screenWidthDp >= 520
+    val reduceMotion = com.littlekenzy.lumencam.designsystem.glass.rememberReduceMotion()
+    val page = if (tab == 0) period else tab+2
+    val top = insets.calculateTopPadding() + if (hasReadAccess) 72.dp else 120.dp
+    val bottom = insets.calculateBottomPadding() + if (wide || selecting) 86.dp else 136.dp
+    val contentPadding = PaddingValues(top=top,bottom=bottom)
+    val dateText by remember(state.timeline,grid,filtered) {
+        derivedStateOf {
+            val i = grid.firstVisibleItemIndex
+            val stamp = filtered.getOrNull(i)?.let { state.timeline.dates[it.id] }
+            stamp?.let { DayCover(it,i).label }.orEmpty()
         }
+    }
+    fun leave() {
+        when {
+            selecting -> { selectionMode = false; vm.clearSelection() }
+            tab != 0 -> tab = 0
+            period != 2 -> changePeriod(2)
+            state.filter != LibraryFilter() -> browse(LibraryFilter())
+            else -> onBack()
+        }
+    }
+    BackHandler { leave() }
+    LaunchedEffect(vm) {
+        vm.errors.collect { android.widget.Toast.makeText(context,it,android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    LaunchedEffect(filtered.isEmpty()) { if (filtered.isEmpty()) selectionMode = false }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         PhotoGlassHost(
-            enabled = state.items.isNotEmpty(),
-            background = MaterialTheme.colorScheme.background,
+            enabled = state.groups.isNotEmpty(),
+            background = Color.Black,
             photos = { recording ->
-                LazyVerticalGrid(
+                AnimatedContent(targetState=page, modifier=Modifier.fillMaxSize().then(recording),
+                    transitionSpec={
+                        if (reduceMotion) return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
+                        val deeper = targetState > initialState
+                        val scale = if (initialState < 3 && targetState < 3) .88f else .975f
+                        (fadeIn(tween(235)) + scaleIn(tween(330),initialScale=if (deeper) scale else 1f/scale))
+                            .togetherWith(fadeOut(tween(170)) + scaleOut(tween(290),targetScale=if (deeper) 1f/scale else scale))
+                    },label="图库层级") { target ->
+                    when {
+                        state.loading -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { CircularProgressIndicator() }
+                        state.groups.isEmpty() -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                            EmptyGallery(!hasReadAccess,{ readLauncher.launch(Permissions.READ_MEDIA) })
+                        }
+                        target >= 3 -> AlbumCollections(state,target == 4,if (target == 4) search else collections,
+                            PaddingValues(top=top,bottom=insets.calculateBottomPadding()+90.dp),::browse)
+                        filtered.isEmpty() -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                            TextButton(onClick={browse(LibraryFilter())}) { Text("没有匹配项 · 显示全部",color=ChengyingUi.Accent) }
+                        }
+                        target < 2 -> PeriodCards(state,target == 0,if (target == 0) years else months,
+                            contentPadding, open={ day -> changePeriod(target+1,day) },
+                            filter={ day,level -> browse(state.filter.copy(date=day.date,precision=level)) })
+                        else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = grid,
-                    contentPadding = PaddingValues(
-                        start = 1.dp, end = 1.dp,
-                        top = insets.calculateTopPadding() + (if (hasReadAccess) 68.dp else 116.dp),
-                        bottom = insets.calculateBottomPadding() + 16.dp,
-                    ),
+                    contentPadding = contentPadding,
                     horizontalArrangement = Arrangement.spacedBy(1.dp),
                     verticalArrangement = Arrangement.spacedBy(1.dp),
-                    modifier = Modifier.fillMaxSize().then(recording).pointerInput(grid) {
+                    modifier = Modifier.fillMaxSize().pointerInput(grid) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             var pinch = false
@@ -199,8 +248,8 @@ fun GalleryScreen(
                                     pinch = true
                                     val factor = event.calculateZoom()
                                     if (factor.isFinite() && factor > 0f) {
-                                        densityTarget = (densityTarget / factor).coerceIn(2f,6f)
-                                        val next = pinchColumns(columns, densityTarget)
+                                        densityTarget = (densityTarget / factor).coerceIn(1f,24f)
+                                        val next = galleryColumns(columns, densityTarget)
                                         if (next != columns) {
                                             val focus = event.calculateCentroid(useCurrent = true)
                                             val anchor = grid.layoutInfo.visibleItemsInfo.minByOrNull {
@@ -223,7 +272,7 @@ fun GalleryScreen(
                 ) {
                     items(filtered, key = { it.id }, contentType = { it.type }) { item ->
                         GalleryCell(
-                            item = item,
+                            item = item, columns = columns,
                             selected = item.id in selection,
                             selecting = selecting,
                             onClick = { if (selecting) vm.toggleSelection(item.id) else onOpen(item) },
@@ -231,46 +280,48 @@ fun GalleryScreen(
                         )
                     }
                 }
-            },
-        ) {
-            // 澄影风格顶栏：左圆返回 / 中「相册 N 项」/ 右 选择(白) 导入(黄)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = insets.calculateTopPadding() + 6.dp, start = 12.dp, end = 12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton(
-                        Icons.AutoMirrored.Rounded.ArrowBack, "返回相机",
-                        { if (selecting) vm.clearSelection() else onBack() },
-                        overGpuGlass = false, tint = Color.White,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        if (selecting) "已选 ${selection.size} 项" else "${month.ifBlank { "相册" }} · ${filtered.size} 项 ▾",
-                        modifier = Modifier.weight(1f).clickable(enabled = !selecting) { dates = true },
-                        maxLines = 2, fontSize = 14.sp,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                    )
-                    if (selecting) {
-                        TextButton(onClick = { vm.clearSelection() }) {
-                            Text("取消", color = Color.White)
-                        }
-                    } else {
-                        TextButton(onClick = {
-                            filtered.firstOrNull()?.let { vm.toggleSelection(it.id) }
-                        }) {
-                            Text("选择", color = Color.White)
-                        }
-                    }
-                    TextButton(onClick = { importLauncher.launch(arrayOf("image/*", "video/*")) }) {
-                        Text("导入", color = ChengyingUi.Accent, fontWeight = FontWeight.SemiBold)
                     }
                 }
+            },
+        ) {
+            Box(Modifier.fillMaxWidth().height(insets.calculateTopPadding()+80.dp)
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(.92f),Color.Black.copy(.66f),Color.Transparent))))
+            Row(Modifier.fillMaxWidth().padding(top=insets.calculateTopPadding()+6.dp,start=10.dp,end=8.dp),
+                verticalAlignment=Alignment.CenterVertically) {
+                GlassIconButton(Icons.Rounded.KeyboardArrowDown,"返回",{ leave() },overGpuGlass=false,tint=Color.White)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f).clickable(enabled=!selecting && tab==0) {
+                    if (state.filter != LibraryFilter()) browse(LibraryFilter())
+                    else changePeriod(if (period == 2) 0 else 2)
+                }) {
+                    Text(when {
+                        selecting -> "已选 ${selection.size} 项"
+                        tab == 1 -> "精选集"
+                        tab == 2 -> "搜索"
+                        else -> "${state.filter.title.ifEmpty { "图库" }} ${filtered.size} ⌄"
+                    },fontSize=21.sp,lineHeight=26.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
+                        color=Color.White,fontWeight=FontWeight.Bold)
+                    if (tab == 0 && period == 2 && !selecting) Text(dateText,fontSize=12.sp,
+                        lineHeight=16.sp,color=Color.LightGray,maxLines=1)
+                }
+                if (tab == 0 && filtered.isNotEmpty()) {
+                    Text(if (selecting) "取消" else "选择",Modifier.clip(RoundedCornerShape(20.dp))
+                        .background(Color.White.copy(.14f)).clickable {
+                            if (selecting) { vm.clearSelection(); selectionMode=false }
+                            else { if (period != 2) changePeriod(2); selectionMode=true }
+                        }.padding(horizontal=10.dp,vertical=10.dp),color=Color.White,fontSize=15.sp)
+                }
+                TextButton(onClick={importLauncher.launch(arrayOf("image/*","video/*"))}) {
+                    Text("导入",color=ChengyingUi.Accent,fontWeight=FontWeight.SemiBold)
+                }
             }
-
+            if (!selecting) {
+                AlbumDock(tab,period,{ next ->
+                    if (tab == 0 && next == 0) browse(LibraryFilter())
+                    else tab = next
+                },{ changePeriod(it) },Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom=insets.calculateBottomPadding()+4.dp))
+            }
             if (!hasReadAccess) {
                 Row(Modifier.fillMaxWidth().padding(top=insets.calculateTopPadding()+60.dp)
                     .background(Color.Black.copy(alpha=0.86f)).height(48.dp),
@@ -282,7 +333,7 @@ fun GalleryScreen(
                 }
             }
             // 选择模式底部操作栏：分享 / 生成视频 / 删除
-            if (selecting) {
+            if (selection.isNotEmpty()) {
                 Row(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -298,7 +349,7 @@ fun GalleryScreen(
                     GlassIconButton(Icons.Rounded.MovieCreation, "生成视频", {
                         val ordered = state.items.associateBy { it.id }.let { index -> selection.mapNotNull(index::get) }
                         if (ordered.isNotEmpty()) {
-                            vm.clearSelection()
+                            vm.clearSelection(); selectionMode=false
                             onMakeVideo(ordered)
                         }
                     }, overGpuGlass = false, tint = Color.White)
@@ -313,7 +364,7 @@ fun GalleryScreen(
             onDismissRequest = { confirmDelete = false },
             title = { Text("删除所选 ${selection.size} 项？") },
             text = { Text("RAW 和实况照片的配套文件也会一并删除。") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; vm.deleteSelected() }) { Text("删除") } },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; selectionMode=false; vm.deleteSelected() }) { Text("删除") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
         )
     }
@@ -321,7 +372,7 @@ fun GalleryScreen(
 
 @Composable
 private fun GalleryCell(
-    item: MediaItem,
+    item: MediaItem, columns: Int,
     selected: Boolean,
     selecting: Boolean,
     onClick: () -> Unit,
@@ -329,7 +380,7 @@ private fun GalleryCell(
 ) {
     val context = LocalContext.current
     val tile = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp *
-        androidx.compose.ui.platform.LocalDensity.current.density / 2).toInt().coerceIn(160, 512)
+        androidx.compose.ui.platform.LocalDensity.current.density / (if (columns >= 10) 10 else if (columns >= 4) 4 else columns)).toInt().coerceIn(64, 1024)
     // Reuse the same bounded, cropped cache entry as the user changes grid density.
     val request = remember(item.uri, item.sizeBytes, item.dateTakenMs, tile) {
         coil.request.ImageRequest.Builder(context).data(item.uri)
@@ -346,7 +397,8 @@ private fun GalleryCell(
     Box(
         Modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(2.dp))
+            .then(if (item.inAppAlbum) Modifier.border(if (columns>=10) 1.dp else 2.dp,Color(0xFFFF8A3D),RoundedCornerShape(2.dp)) else Modifier)
             .background(Color(0xFF1A1C20))
             .semantics {
                 contentDescription = buildString {
@@ -431,6 +483,7 @@ private fun GalleryCell(
         if (playingLive && item.isLive) {
             LivePhotoOverlay(item = item, playing = true, modifier = Modifier.fillMaxSize(), fillCrop = true)
         }
+        if (columns < 10) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -462,6 +515,7 @@ private fun GalleryCell(
                 Text(" ${formatDuration(item.durationMs)}", style = MaterialTheme.typography.labelSmall, color = Color.White)
             }
         }
+        }
         if (selecting) {
             Icon(
                 Icons.Rounded.CheckCircle,
@@ -481,10 +535,10 @@ private fun GalleryCell(
 private fun EmptyGallery(showPermissionHint: Boolean, onGrant: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(Icons.Rounded.PhotoLibrary, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))
-        Text("还没有照片", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+        Text("还没有照片", style = MaterialTheme.typography.titleLarge, color = Color.White)
         Text(
             if (showPermissionHint) "允许访问全部照片和视频后，可浏览手机相册。" else "手机相册中还没有可显示的照片或视频。",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium, color = Color.LightGray,
         )
         if (showPermissionHint) {
             TextButton(onClick = onGrant) { Text("允许访问照片和视频") }

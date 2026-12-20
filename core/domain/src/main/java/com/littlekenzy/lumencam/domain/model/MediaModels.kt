@@ -24,6 +24,9 @@ data class MediaItem(
     val isMotionPhoto: Boolean = false,
     /** Legacy companion motion clip URI (if an older split _LIVE.mp4 exists). */
     val liveVideoUri: String? = null,
+    val albumName: String = "",
+    val inAppAlbum: Boolean = false,
+    val favorite: Boolean = false,
 ) {
     val isLive: Boolean get() = isMotionPhoto || liveVideoUri != null
 }

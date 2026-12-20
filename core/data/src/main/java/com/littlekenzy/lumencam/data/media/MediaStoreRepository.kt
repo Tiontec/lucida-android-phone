@@ -22,6 +22,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -89,19 +90,20 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
     }
 
     // Observe the merged external volumes, but keep inserts on the primary volume.
-    override fun observeMedia(appOnly: Boolean): Flow<List<MediaItem>> = callbackFlow<Unit> {
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    override fun observeMedia(appOnly: Boolean): Flow<List<MediaItem>> = callbackFlow<Boolean> {
         val observer = object : ContentObserver(null) {
-            override fun onChange(selfChange: Boolean) { trySend(Unit) }
+            override fun onChange(selfChange: Boolean) { trySend(false) }
         }
         try {
             resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
             resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
-            trySend(Unit)
+            trySend(true)
             awaitClose { }
         } finally {
             resolver.unregisterContentObserver(observer)
         }
-    }.conflate().map { query(appOnly) }.flowOn(Dispatchers.IO)
+    }.conflate().debounce { initial -> if (initial || appOnly) 0L else 300L }.map { query(appOnly) }.flowOn(Dispatchers.IO)
 
     private fun query(appOnly: Boolean): List<MediaItem> {
         val own = ArrayList<MediaItem>()
@@ -136,6 +138,7 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
         val path = if (scoped) MediaStore.MediaColumns.RELATIVE_PATH else MediaStore.MediaColumns.DATA
         projection += path
         if (scoped) projection += MediaStore.MediaColumns.VOLUME_NAME
+        if (Build.VERSION.SDK_INT >= 30) projection += MediaStore.MediaColumns.IS_FAVORITE
         val selection = if (!appOnly) null else if (scoped) "$path = ?" else "$path LIKE ?"
         val args = if (!appOnly) null else arrayOf(if (scoped) RELATIVE_PATH else "%/$RELATIVE_PATH%")
         resolver.query(collection, projection.toTypedArray(), selection, args, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { c ->
@@ -150,6 +153,7 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
             val durCol = if (type == MediaType.VIDEO) c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION) else -1
             val pathCol = c.getColumnIndexOrThrow(path)
             val volumeCol = if (scoped) c.getColumnIndexOrThrow(MediaStore.MediaColumns.VOLUME_NAME) else -1
+            val starCol = if (Build.VERSION.SDK_INT >= 30) c.getColumnIndex(MediaStore.MediaColumns.IS_FAVORITE) else -1
             while (c.moveToNext()) {
                 val folder = c.getString(pathCol).orEmpty()
                 val local = if (scoped) folder == RELATIVE_PATH && c.getString(volumeCol) == MediaStore.VOLUME_EXTERNAL_PRIMARY
@@ -169,6 +173,9 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
                     height = c.getInt(hCol),
                     durationMs = if (durCol >= 0) c.getLong(durCol) else 0L,
                     sizeBytes = c.getLong(sizeCol),
+                    albumName = (if (scoped) folder.trimEnd('/') else folder.substringBeforeLast('/', "")).substringAfterLast('/'),
+                    inAppAlbum = local,
+                    favorite = starCol >= 0 && c.getInt(starCol) != 0,
                     isMotionPhoto = !local && type == MediaType.PHOTO && c.getString(nameCol).orEmpty().startsWith("MVIMG_", true),
                     isRaw = (c.getString(mimeCol) ?: "").contains("dng", true),
                 )

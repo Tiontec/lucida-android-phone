@@ -90,24 +90,37 @@ fun LivePhotoOverlay(
     playing: Boolean,
     modifier: Modifier = Modifier,
     fillCrop: Boolean = false,
+    preview: Boolean = false,
+    playOnce: Int = 0,
 ) {
     val context = LocalContext.current
+    var markerMs by remember(item.id,item.sizeBytes) { mutableStateOf<Long?>(null) }
     var resolvedUri by remember(item.id, item.sizeBytes, item.liveVideoUri) {
         mutableStateOf(item.liveVideoUri?.let(Uri::parse))
     }
 
     LaunchedEffect(item.id, item.sizeBytes, item.isMotionPhoto, item.liveVideoUri) {
         if (resolvedUri == null && item.isMotionPhoto) {
-            resolvedUri = withContext(Dispatchers.IO) {
-                runCatching {
+            val result = withContext(Dispatchers.IO) {
+                val marker = if (preview) runCatching {
+                    context.contentResolver.openInputStream(Uri.parse(item.uri))?.use { input ->
+                        val bytes = ByteArray(65536)
+                        val n = input.read(bytes)
+                        if (n < 1) null else Regex("""(?:MotionPhoto|MicroVideo)PresentationTimestampUs=["']([0-9]+)["']""")
+                            .find(String(bytes,0,n,Charsets.ISO_8859_1))?.groupValues?.get(1)?.toLongOrNull()?.div(1000)
+                    }
+                }.getOrNull() else null
+                marker to runCatching {
                     extractMotionMp4(context, item.uri, "${item.id}_${item.sizeBytes}")
                 }.getOrNull()
             }
+            markerMs = result.first
+            resolvedUri = result.second
         }
     }
 
     val uri = resolvedUri ?: return
-    LiveTexturePlayer(uri = uri, playing = playing, modifier = modifier, fillCrop = fillCrop)
+    LiveTexturePlayer(uri,playing,modifier,fillCrop,preview,markerMs,playOnce)
 }
 
 @OptIn(UnstableApi::class)
@@ -117,6 +130,7 @@ private fun LiveTexturePlayer(
     playing: Boolean,
     modifier: Modifier,
     fillCrop: Boolean,
+    preview: Boolean, markerMs: Long?, playOnce: Int,
 ) {
     val context = LocalContext.current
     var hasRenderedFrame by remember(uri) { mutableStateOf(false) }
@@ -156,25 +170,47 @@ private fun LiveTexturePlayer(
         }
     }
 
-    LaunchedEffect(player, playing) {
+    var presenting by remember(player) { mutableStateOf(false) }
+    var previewDone by remember(player) { mutableStateOf(false) }
+    var handled by remember(player) { mutableIntStateOf(0) }
+    LaunchedEffect(player,playing,preview,playOnce) {
+        val full = playOnce > handled
+        handled = playOnce
+        val short = preview && !previewDone && !full
+        if (playing || full || short) previewDone = true
+        presenting = false
+        player.pause()
         if (playing) {
-            if (player.currentPosition > 50L) player.seekTo(0)
-            player.playWhenReady = true
+            player.repeatMode = Player.REPEAT_MODE_ONE
+            player.seekTo(0)
+            presenting = true
             player.play()
-        } else {
-            // Let the 120 ms cross-fade dissolve back to the still before pausing & rewinding.
-            if (player.isPlaying) delay(130L)
-            player.playWhenReady = false
-            player.pause()
-            if (player.currentPosition > 0L) player.seekTo(0)
+        } else if (full || short) {
+            if (short) delay(160)
+            player.repeatMode = Player.REPEAT_MODE_OFF
+            kotlinx.coroutines.withTimeoutOrNull(4500) {
+                while (player.duration <= 0L && player.playerError == null) delay(24)
+            }
+            if (player.duration > 0L && player.playerError == null) {
+                val window = if (short) liveWindow(player.duration,markerMs) else 0L until player.duration
+                player.seekTo(window.first)
+                presenting = true
+                player.play()
+                kotlinx.coroutines.withTimeoutOrNull(window.last-window.first+4500L) {
+                    while (player.currentPosition < window.last && player.playbackState != Player.STATE_ENDED &&
+                        player.playerError == null) delay(16)
+                }
+                presenting = false
+                player.pause()
+            }
         }
     }
 
     // Keep alpha slightly > 0 while playing so HWUI always draws the TextureView and
     // allocates its SurfaceTexture (alpha == 0 can skip draw() and stall first-frame delivery).
     val targetAlpha = when {
-        playing && hasRenderedFrame -> 1f
-        playing -> 0.02f
+        presenting && hasRenderedFrame -> 1f
+        presenting -> 0.02f
         else -> 0f
     }
     val alphaState = animateFloatAsState(targetAlpha, tween(durationMillis = 120), label = "liveAlpha")

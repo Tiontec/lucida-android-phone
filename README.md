@@ -1,8 +1,8 @@
-# 澄影相机 Android 4.0.7
+# 澄影相机 Android 4.0.8
 
-[正式发行版与源码](https://github.com/Tiontec/lucida-android-phone/releases) · [中文更新说明](CHANGES.md) · [构建记录](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-4.0.7)
+[正式发行版与源码](https://github.com/Tiontec/lucida-android-phone/releases) · [中文更新说明](CHANGES.md) · [构建记录](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-4.0.8)
 
-从 4.0.6 正式源码开发。点按变焦档位、横滑或长按展开转盘。保留点击当前档位的滑条和双指缩放。曲线参考 [澄影 iOS 的 ZoomMotion.swift](https://github.com/Tiontec/lucida-camera-iOS/blob/fb2b3924218618decf41b5e10cbb4c377da54a04/Rebuild/Sources/ZoomMotion.swift)。
+基于 Android 4.0.7，保留丝滑变焦。图库新增年月卡片、精选集、搜索、连续胶片条、实况短预览和共享索引。参考 [澄影 iOS 6.7.0](https://github.com/Tiontec/lucida-camera-iOS/tree/d8c4227005a0fe0de72bbdffbbc6e47e12cd27ce/Rebuild/Sources) 的 DualAlbumViewController、AlbumPeriodsView、AlbumNavigation 与 PhotoStrip。用 Android MediaStore、Jetpack Compose 和 Media3 实现。
 
 使用 JDK 21、Android SDK 36 和仓库 Gradle Wrapper。运行 `./gradlew :core:domain:testDebugUnitTest --tests "*Zoom*"` 检查变焦。正式发行使用 `./gradlew :app:assembleDistribution` 生成原包名未签名包，须在离线环境完成固定签名并通过验签。请勿直接安装 candidate.apk。仅使用 [正式发行版](https://github.com/Tiontec/lucida-android-phone/releases/latest) 的签名安装包进行覆盖更新。
 

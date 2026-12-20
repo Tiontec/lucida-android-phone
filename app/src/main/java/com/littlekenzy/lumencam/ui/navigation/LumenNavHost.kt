@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavType
@@ -54,6 +55,9 @@ fun LumenNavHost(
     liveToVideoBridge: LiveToVideoSessionBridge? = null,
 ) {
     val nav = rememberNavController()
+    val gallery: com.littlekenzy.lumencam.ui.gallery.GalleryViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    // Subscribe while this activity is visible. No permission prompt or full-size image decoding.
+    gallery.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Entry point: Android Share Sheet ("在液态相机中编辑") opens Magic Eraser directly.
@@ -100,6 +104,7 @@ fun LumenNavHost(
         }
         composable(Routes.GALLERY) {
             GalleryScreen(
+                vm = gallery,
                 onBack = { nav.popBackStack() },
                 onOpen = { nav.navigate(Routes.viewer(it.id)) },
                 onMakeVideo = { selectedItems ->
@@ -121,6 +126,7 @@ fun LumenNavHost(
         }
         composable(Routes.VIEWER, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
             MediaViewerScreen(
+                vm = gallery,
                 mediaId = entry.arguments?.getLong("id") ?: -1L,
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(Routes.editor(it.id)) },

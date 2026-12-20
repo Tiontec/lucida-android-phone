@@ -4,6 +4,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.rounded.Adjust
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -35,6 +46,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,9 +93,11 @@ fun MediaViewerScreen(
     onExportAsVideo: (MediaItem, Double?) -> Unit = { _, _ -> },
     vm: GalleryViewModel = hiltViewModel(),
 ) {
+    var restoredId by rememberSaveable(mediaId) { mutableStateOf(mediaId) }
+    var resumed by remember { mutableStateOf(false) }
     androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
-        vm.refresh()
-        onPauseOrDispose { }
+        resumed = true
+        onPauseOrDispose { resumed = false }
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val items = state.items
@@ -93,7 +107,7 @@ fun MediaViewerScreen(
         LaunchedEffect(Unit) { onBack() }
         return
     }
-    val start = items.indexOfFirst { it.id == mediaId }.coerceAtLeast(0)
+    val start = remember(items) { items.indexOfFirst { it.id == restoredId }.coerceAtLeast(0) }
     val pager = rememberPagerState(initialPage = start) { items.size }
     var chromeVisible by remember { mutableStateOf(true) }
     var playingLive by remember { mutableStateOf(false) }
@@ -103,34 +117,60 @@ fun MediaViewerScreen(
     val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { }
     LaunchedEffect(Unit) { vm.deleteRequests.collect { deleteLauncher.launch(IntentSenderRequest.Builder(it).build()) } }
     val insets = WindowInsets.safeDrawing.asPaddingValues()
-    val current = items.getOrNull(pager.currentPage.coerceIn(0, items.lastIndex))
+    val pageIndex = pager.currentPage.coerceIn(0,items.lastIndex)
+    val current = items.getOrNull(pageIndex)
+    var scrub by remember(items) { mutableStateOf<Int?>(null) }
+    var playOnce by remember(current?.id, scrub == null, resumed, pager.isScrollInProgress) { mutableStateOf(0) }
+    val reduce = com.littlekenzy.lumencam.designsystem.glass.rememberReduceMotion()
+    LaunchedEffect(current?.id) {
+        playingLive = false
+        current?.let { restoredId = it.id }
+    }
 
     CameraGlassTheme {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             PhotoGlassHost(
                 enabled = current?.type == MediaType.PHOTO && !playingLive && chromeVisible,
                 background = Color.Black,
                 photos = { recording ->
+                    Box(Modifier.fillMaxSize().then(recording)) {
                     HorizontalPager(
                         state = pager,
-                        userScrollEnabled = !playingLive,
-                        modifier = Modifier.fillMaxSize().then(recording),
+                        userScrollEnabled = !playingLive && scrub == null,
+                        modifier = Modifier.fillMaxSize(),
                         key = { items[it].id },
                     ) { page ->
                         val item = items[page]
                         when (item.type) {
-                            MediaType.VIDEO -> VideoPlayer(item.uri, Modifier.fillMaxSize(), autoPlay = page == pager.currentPage)
+                            MediaType.VIDEO -> VideoPlayer(item.uri, Modifier.fillMaxSize()
+                                .padding(bottom=if (chromeVisible) insets.calculateBottomPadding()+138.dp else 0.dp),
+                                autoPlay = page == pager.settledPage && scrub == null && resumed && !pager.isScrollInProgress)
                             MediaType.PHOTO -> ZoomablePhoto(
                                 item = item,
-                                isCurrentPage = page == pager.currentPage,
+                                isCurrentPage = page == pager.settledPage && scrub == null && resumed && !pager.isScrollInProgress,
+                                autoPreview = !reduce,
+                                playOnce = if (page == pager.currentPage) playOnce else 0,
                                 onTap = { chromeVisible = !chromeVisible },
                                 onLivePlayingChanged = { if (page == pager.currentPage) playingLive = it },
                             )
                         }
                     }
+                    scrub?.let { index ->
+                        items.getOrNull(index)?.let { entry ->
+                            AlbumThumbnail(entry,300.dp,Modifier.fillMaxSize().background(Color.Black),fit=true)
+                        }
+                    }
+                    }
                 },
             ) {
                 if (chromeVisible && current != null) {
+                    AlbumFilmstrip(items,pageIndex,Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom=insets.calculateBottomPadding()+76.dp),preview={ scrub = it },settle={ index ->
+                        if (index in items.indices) pager.requestScrollToPage(index)
+                        scrub = null
+                    })
+                    if (scrub == null) {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -140,12 +180,12 @@ fun MediaViewerScreen(
                         GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回", onBack, overGpuGlass = false)
                         Spacer(Modifier.weight(1f))
                         if (current.isLive) {
-                            Badge(
-                                text = if (playingLive) "实况" else "实况 · 长按播放",
-                                modifier = Modifier.padding(end = 6.dp),
-                                color = if (playingLive) LumenColors.Gold else Color.Black.copy(alpha = 0.55f),
-                                textColor = if (playingLive) Color.Black else Color.White,
-                            )
+                            Row(Modifier.background(Color.Black.copy(.72f),RoundedCornerShape(24.dp))
+                                .clickable { playOnce++ }.padding(horizontal=12.dp,vertical=10.dp),
+                                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Adjust,null,tint=Color(0xFFFFB812))
+                                Text("实况",color=Color(0xFFFFB812),fontWeight=FontWeight.SemiBold,fontSize=15.sp)
+                            }
                         }
                         if (current.isRaw) Badge("RAW", color = LumenColors.Gold, textColor = Color.Black)
                     }
@@ -156,7 +196,7 @@ fun MediaViewerScreen(
                             .liquidTouchStretch(maxTranslateDp = 4.dp, maxScaleDelta = 0.03f)
                             .liquidGlass(RoundedCornerShape(28.dp), rimWidth = 1.25.dp)
                             .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         GlassIconButton(Icons.Rounded.Share, "分享", { shareMedia(context, listOf(current)) }, overGpuGlass = false)
                         if (current.type == MediaType.PHOTO && !current.mimeType.contains("dng")) {
@@ -189,6 +229,7 @@ fun MediaViewerScreen(
                         GlassIconButton(Icons.Rounded.Info, "详情", { showInfo = true }, overGpuGlass = false)
                         GlassIconButton(Icons.Rounded.Delete, "删除", { confirmDelete = true }, overGpuGlass = false)
                     }
+                    }
                 }
             }
         }
@@ -209,6 +250,8 @@ fun MediaViewerScreen(
 private fun ZoomablePhoto(
     item: MediaItem,
     isCurrentPage: Boolean,
+    autoPreview: Boolean,
+    playOnce: Int,
     onTap: () -> Unit,
     onLivePlayingChanged: (Boolean) -> Unit,
 ) {
@@ -312,6 +355,8 @@ private fun ZoomablePhoto(
             LivePhotoOverlay(
                 item = item,
                 playing = playLive,
+                preview = isCurrentPage && autoPreview,
+                playOnce = playOnce,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -327,7 +372,7 @@ private fun ZoomablePhoto(
                 "RAW 预览（内嵌渲染因设备而异）",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.7f),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 154.dp),
             )
         }
     }

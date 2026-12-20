@@ -1,0 +1,103 @@
+"""Offline Android release helper. Requires Python 3 and Android SDK Build Tools.
+Never share your signing key or credentials. Only release-signature.json is public.
+"""
+from pathlib import Path
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+RUN = __RUN__
+SOURCE = "__SHA__"
+EXPECTED = "__APK__"
+CERT = "3348305d0e39090b7f70ecb928abf0a2c822cb4c9d84970154a799142d25ea73"
+VERSION = "__VERSION__"
+HERE = Path(__file__).resolve().parent
+INPUT = HERE / "candidate.apk"
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+def sdk(name):
+    suffix = ".bat" if name == "apksigner" else ".exe"
+    binary = name + (suffix if os.name == "nt" else "")
+    path = shutil.which(binary)
+    if path:
+        return path
+    for variable in ["ANDROID_SDK_ROOT", "ANDROID_HOME"]:
+        if os.getenv(variable):
+            tools = Path(os.environ[variable]) / "build-tools"
+            for f in sorted(tools.glob("*/" + binary), reverse=True):
+                if f.is_file():
+                    return str(f)
+    raise SystemExit("请配置 Android SDK Build Tools 路径，缺少 " + name)
+
+def layout(data):
+    end = data.rfind(b"PK\x05\x06", -65557)
+    require(end > 0 and end + 22 + struct.unpack_from("<H", data, end + 20)[0] == len(data),
+            "APK 尾部无效")
+    size, start = struct.unpack_from("<II", data, end + 12)
+    require(start + size == end and data[start:start+4] == b"PK\x01\x02", "APK 目录无效")
+    return start, end
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+def inspect(path):
+    signer = subprocess.check_output([sdk("apksigner"), "verify", "--verbose", "--print-certs", str(path)],
+                                     encoding="utf-8", errors="replace")
+    require(re.search(r"^Number of signers: 1\s*$", signer, re.M), "签名者数量不符")
+    require(re.search(r"^(?:V2 Signer:|Signer #1) certificate SHA-256 digest: "+CERT+r"\s*$", signer, re.M),
+            "证书与 4.0.6 不同，已停止。请使用原签名。")
+    require("Verified using v2 scheme (APK Signature Scheme v2): true" in signer, "未通过 v2 验签")
+    signed = path.read_bytes()
+    data = INPUT.read_bytes()
+    a, end = layout(data)
+    b, _ = layout(signed)
+    block = signed[a:b]
+    require(24 <= len(block) <= 1048576 and block.endswith(b"APK Sig Block 42"), "未找到标准签名块")
+    reconstructed = data[:a] + block + data[a:end+16] + struct.pack("<I", b) + data[end+20:]
+    require(reconstructed == signed, "签名后其他内容改变，不能复用本次构建。请检查对齐设置。")
+    proof = dict(before=EXPECTED, after=digest(signed), source=SOURCE, run=RUN,
+                 block=base64.b64encode(block).decode("ascii"))
+    with (HERE / "release-signature.json").open("x",encoding="utf-8") as out:
+        json.dump(proof,out,separators=(",",":"))
+        out.write("\n")
+    print("通过发行证书与完整性验证。只需交付 release-signature.json，私钥与口令留在本机。")
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("--ks", type=Path, help="原发行密钥库的本机路径，口令在本机交互输入")
+    source.add_argument("--signed", type=Path, help="用原发行证书在离线环境签好的本次 APK 路径")
+    ap.add_argument("--alias", help="密钥库包含多把密钥时指定别名")
+    args = ap.parse_args()
+    require(digest(INPUT.read_bytes()) == EXPECTED, "输入文件与已测试构建不符")
+    require(not (HERE/"release-signature.json").exists(), "已有签名记录，请勿覆盖")
+    badge = subprocess.check_output([sdk("aapt"), "dump", "badging", str(INPUT)], encoding="utf-8", errors="replace")
+    require("package: name='com.tiontec.lucida.camera' versionCode='__CODE__' versionName='"+VERSION+"'" in badge
+            and "application-debuggable" not in badge, "APK 包名或版本错误，已停止")
+    if args.signed:
+        inspect(args.signed)
+        return
+    with tempfile.TemporaryDirectory() as directory:
+        target = Path(directory)/"signed.apk"
+        command = [sdk("apksigner"), "sign", "--ks", str(args.ks)]
+        if args.alias:
+            command += ["--ks-key-alias", args.alias]
+        for i in range(1,5):
+            command += ["--v%d-signing-enabled"%i, "true" if i==2 else "false"]
+        command += ["--alignment-preserved", "true", "--out", str(target), str(INPUT)]
+        subprocess.run(command, check=True)
+        inspect(target)
+
+if __name__ == "__main__":
+    main()

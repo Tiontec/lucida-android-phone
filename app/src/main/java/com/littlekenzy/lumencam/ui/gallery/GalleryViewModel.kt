@@ -19,15 +19,22 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-data class GalleryState(
+internal data class GalleryState(
     val loading: Boolean = true,
     val items: List<MediaItem> = emptyList(),
-    val months: Map<String, List<MediaItem>> = emptyMap(),
+    val groups: List<CollectionGroup> = emptyList(),
+    val timeline: Timeline = Timeline(),
+    val filter: LibraryFilter = LibraryFilter(),
 )
 
 /** Keep insertion order of the descending MediaStore query. Reuse existing items. */
@@ -57,18 +64,37 @@ class GalleryViewModel @Inject constructor(
     private val mediaRepo: MediaRepository,
 ) : ViewModel() {
 
+    private val _selection = MutableStateFlow<Set<Long>>(emptySet())
+    val selection: StateFlow<Set<Long>> = _selection.asStateFlow()
+
     private val revision = MutableStateFlow(0)
     fun refresh() { revision.value++ }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val state: StateFlow<GalleryState> = revision.flatMapLatest { observeGallery() }
-        .map { list -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            GalleryState(loading = false, items = list, months = byMonth(list))
-        } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GalleryState())
+    private val filter = MutableStateFlow(LibraryFilter())
+    internal fun browse(value: LibraryFilter) {
+        clearSelection()
+        filter.value = value
+    }
 
-    private val _selection = MutableStateFlow<Set<Long>>(emptySet())
-    val selection: StateFlow<Set<Long>> = _selection.asStateFlow()
+    // One activity-scoped observer. Build metadata off the main thread, never re-query for a tab switch.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal val state: StateFlow<GalleryState> = revision.flatMapLatest { observeGallery() }
+        .distinctUntilChanged()
+        .mapLatest { items -> withContext(Dispatchers.Default) { GalleryIndex(items) } }
+        .combine(filter) { index, filter -> index to filter }
+        .mapLatest { (index, filter) ->
+            val result = withContext(Dispatchers.Default) {
+                val visible = index.filter(filter)
+                GalleryState(false,visible,index.groups,
+                    if (visible === index.all) index.timeline else index.makeTimeline(visible),filter)
+            }
+            if (_selection.value.isNotEmpty()) {
+                val valid = result.items.mapTo(hashSetOf()) { it.id }
+                _selection.value = _selection.value.intersect(valid)
+            }
+            result
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0,0), GalleryState())
 
     private val _deleteRequests = MutableSharedFlow<IntentSender>(extraBufferCapacity = 1)
     /** Android 10+ may ask the user to confirm deletes – the UI launches these. */

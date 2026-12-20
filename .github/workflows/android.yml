@@ -1,13 +1,13 @@
-name: 澄影相机 Android 4.0.7
+name: 澄影相机 Android 4.0.8
 on:
   push:
-    branches: [android-4.0.7, publish/android-4.0.7, main]
+    branches: [android-4.0.8, publish/android-4.0.8, main]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
-    if: github.ref != 'refs/heads/publish/android-4.0.7'
+    if: github.ref != 'refs/heads/publish/android-4.0.8'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -17,13 +17,13 @@ jobs:
       - name: 打包工程和中文更新说明
         run: |
           mkdir -p dist
-          git archive --format=zip --output=dist/Lucida-Android-v4.0.7-source.zip HEAD
-          unzip -tq dist/Lucida-Android-v4.0.7-source.zip
-          cp CHANGES.md dist/Lucida-Android-v4.0.7-CHANGES.md
+          git archive --format=zip --output=dist/Lucida-Android-v4.0.8-source.zip HEAD
+          unzip -tq dist/Lucida-Android-v4.0.8-source.zip
+          cp CHANGES.md dist/Lucida-Android-v4.0.8-CHANGES.md
           cat CHANGES.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: Lucida-Android-v4.0.7-source-and-notes
+          name: Lucida-Android-v4.0.8-source-and-notes
           path: dist/
           if-no-files-found: error
           compression-level: 0
@@ -67,7 +67,7 @@ jobs:
           cp app/build/outputs/apk/distribution/app-distribution-unsigned.apk "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c 4 "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > badge.txt
-          grep -F "package: name='com.tiontec.lucida.camera' versionCode='40007' versionName='4.0.7'" badge.txt
+          grep -F "package: name='com.tiontec.lucida.camera' versionCode='40008' versionName='4.0.8'" badge.txt
           unzip -Z1 "$apk" > apk-files.txt
           grep -Fx assets/shaders/composite.frag apk-files.txt
           grep -Fx lib/arm64-v8a/liblumen_superres_native.so apk-files.txt
@@ -76,13 +76,13 @@ jobs:
           if grep -q 'application-debuggable' badge.txt; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
-          name: Lucida-Android-v4.0.7-signing-input
+          name: Lucida-Android-v4.0.8-signing-input
           path: dist/candidate.apk
           if-no-files-found: error
           compression-level: 0
       - name: 运行渲染测试并编译设备测试
         working-directory: .
-        run: ./gradlew --no-daemon --max-workers=3 :core:rendering:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest --tests "*VersionComparatorTest" --tests "*CameraGalleryTest" --tests "*WaveTimingTest" --tests "*MediaDetailsTest" --tests "*SphereBridgeTest" :feature:livetovideo:testDebugUnitTest --tests "*TimelinePlannerTest.singleLivePhotoTo12Seconds*" --stacktrace
+        run: ./gradlew --no-daemon --max-workers=3 :core:rendering:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest --tests "*VersionComparatorTest" --tests "*CameraGalleryTest" --tests "*GalleryParityTest" --tests "*WaveTimingTest" --tests "*MediaDetailsTest" --tests "*SphereBridgeTest" :feature:livetovideo:testDebugUnitTest --tests "*TimelinePlannerTest.singleLivePhotoTo12Seconds*" --stacktrace
       - name: 互通测试 · Android 写入、iOS Swift 读取并回写、Android 复核
         run: |
           python3 tools/sphere_bridge.py
@@ -96,8 +96,22 @@ jobs:
           sudo apt-get install -y libegl1 libgl1-mesa-dri libgles2 python3-numpy
           /usr/bin/python3 tools/check_glass.py
 
+      - name: 为已测试的构建准备离线签名包
+        run: |
+          mkdir offline
+          cp dist/candidate.apk offline/
+          python3 tools/prepare_signing.py offline
+          cd offline
+          sha256sum README.md expected.json sign.py candidate.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lucida-Android-v4.0.8-offline-signing
+          path: offline/
+          compression-level: 0
+          if-no-files-found: error
+
   publish:
-    if: github.ref == 'refs/heads/publish/android-4.0.7' && github.repository == 'Tiontec/lucida-android-phone'
+    if: github.ref == 'refs/heads/publish/android-4.0.8' && github.repository == 'Tiontec/lucida-android-phone'
     permissions:
       actions: read
       contents: write
@@ -114,14 +128,14 @@ jobs:
           set -euo pipefail
           run=$(jq -er '.run | numbers' release-signature.json)
           head=$(jq -er '.source | select(test("^[0-9a-f]{40}$"))' release-signature.json)
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$head" '.head_sha == $sha and .head_branch == "android-4.0.7" and .conclusion == "success" and .path == ".github/workflows/android.yml"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$head" '.head_sha == $sha and .head_branch == "android-4.0.8" and .conclusion == "success" and .path == ".github/workflows/android.yml"'
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "source=$head" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.tested.outputs.run }}
-          pattern: Lucida-Android-v4.0.7-*
+          pattern: Lucida-Android-v4.0.8-s*
           merge-multiple: true
           path: dist
       - name: 合并离线签名并校验固定证书
@@ -129,7 +143,7 @@ jobs:
           SOURCE: ${{ steps.tested.outputs.source }}
         run: |
           set -euo pipefail
-          apk=dist/Lucida-Android-v4.0.7-release.apk
+          apk=dist/Lucida-Android-v4.0.8-release.apk
           python3 tools/attach_signature.py dist/candidate.apk release-signature.json "$apk"
           rm dist/candidate.apk
           SDK=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
@@ -137,15 +151,15 @@ jobs:
           grep -Fx 'Number of signers: 1' checked.txt
           grep -Eq '^(V2 Signer:|Signer #1) certificate SHA-256 digest: 3348305d0e39090b7f70ecb928abf0a2c822cb4c9d84970154a799142d25ea73$' checked.txt
           "$(dirname "$SDK")/aapt" dump badging "$apk" > badge.txt
-          grep -F "package: name='com.tiontec.lucida.camera' versionCode='40007' versionName='4.0.7'" badge.txt
+          grep -F "package: name='com.tiontec.lucida.camera' versionCode='40008' versionName='4.0.8'" badge.txt
           python3 tools/check_ui_text.py "$apk"
           cd dist
           test "$(unzip -z *.zip | tail -1)" = "$SOURCE"
-          unzip -p *.zip CHANGES.md | cmp - Lucida-Android-v4.0.7-CHANGES.md
+          unzip -p *.zip CHANGES.md | cmp - Lucida-Android-v4.0.8-CHANGES.md
           sha256sum *.apk *.zip *.md > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Lucida-Android-v4.0.7-APK-and-source
+          name: Lucida-Android-v4.0.8-APK-and-source
           path: dist/
           compression-level: 0
           if-no-files-found: error
@@ -157,9 +171,9 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          tag=v4.0.7
+          tag=v4.0.8
           sha256sum -c SHA256SUMS.txt
-          gh release create "$tag" --target "$SOURCE" --title '澄影相机 Android 4.0.7' --notes-file Lucida-Android-v4.0.7-CHANGES.md --latest *.apk *.zip *.md SHA256SUMS.txt
+          gh release create "$tag" --target "$SOURCE" --title '澄影相机 Android 4.0.8' --notes-file Lucida-Android-v4.0.8-CHANGES.md --latest *.apk *.zip *.md SHA256SUMS.txt
           gh release view "$tag" --json assets,isDraft,isPrerelease,url --jq '.,.assets[].url'
           gh release download "$tag" --dir verify
           cd verify
