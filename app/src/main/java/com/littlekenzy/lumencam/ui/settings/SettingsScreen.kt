@@ -364,15 +364,6 @@ fun SettingsScreen(
                     valueRange = 50f..100f,
                     modifier = Modifier.padding(bottom = 10.dp),
                 )
-                SettingsToggleRow(title="拍摄水印",subtitle="写入照片和实况封面，原始 RAW 不变",
-                    checked=s.captureMark != 0,onChange={ enabled -> vm.update { it.copy(captureMark=if(enabled) 1 else 0) } })
-                if (s.captureMark != 0) {
-                    SettingsToggleRow(title="液态玻璃药丸",subtitle="关闭后使用简洁文字",
-                        checked=s.captureMark==1,onChange={ glass -> vm.update { it.copy(captureMark=if(glass) 1 else 2) } })
-                    SettingsRow(title="水印透明度",subtitle="澄影  /  LUCIDA    ${s.markOpacity}%",leading=Icons.Rounded.Tune)
-                    androidx.compose.material3.Slider(value=s.markOpacity.toFloat(),valueRange=30f..100f,
-                        onValueChange={ value -> vm.update { it.copy(markOpacity=value.roundToInt()) } })
-                }
                 SettingsToggleRow(
                     title = "拍摄保留位置",
                     subtitle = "允许定位后写入照片，分享原图可能包含位置",

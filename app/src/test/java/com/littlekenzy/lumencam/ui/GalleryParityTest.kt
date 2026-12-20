@@ -20,6 +20,22 @@ class GalleryParityTest {
         assertEquals(5,index.filter(LibraryFilter()).size)
     }
 
+    @Test fun movedAndLegacyPhotosRequireCaptureFilename() {
+        val original=photo(11,100).copy(displayName="LUMEN_20261221_010203_123.jpg",ownedByCamera=true)
+        val legacy=original.copy(id=12,ownedByCamera=false,albumName="澄影")
+        val edit=original.copy(id=13,displayName="LUMEN_EDIT_20261221_010203_123.jpg")
+        assertEquals(listOf(original,legacy),GalleryIndex(listOf(original,legacy,edit)).filter(LibraryFilter(category="由澄影拍摄")))
+    }
+
+    @Test fun nightCurveKeepsHighlightsAndLiftsDarkDetail() {
+        val night=com.littlekenzy.lumencam.domain.model.ToneCurve.balancedNight(.12f,.03f)
+        val day=com.littlekenzy.lumencam.domain.model.ToneCurve.balancedNight(.73f,.4f)
+        val master=com.littlekenzy.lumencam.domain.model.CurveChannel.MASTER
+        assertTrue(night.evaluate(master,.13f) > day.evaluate(master,.13f))
+        assertTrue(day.evaluate(master,.8f) < .8f)
+        assertTrue((0..99).all { night.evaluate(master,it/100f) <= night.evaluate(master,(it+1)/100f) })
+    }
+
     @Test fun sparseYearsAndLongMonthsKeepOriginalPositions() {
         for (count in 1..31) {
             val photos = (count downTo 1).map { photo(it.toLong(),GregorianCalendar(2026,0,it).timeInMillis) }

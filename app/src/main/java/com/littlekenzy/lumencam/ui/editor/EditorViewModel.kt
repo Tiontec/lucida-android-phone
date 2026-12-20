@@ -32,13 +32,16 @@ import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
 
-enum class EditorTab(val label: String) { CROP("裁剪"), FILTER("滤镜"), ADJUST("调节"), CURVE("曲线") }
+enum class EditorTab(val label: String) { CROP("裁剪"), FILTER("滤镜"), ADJUST("调节"), CURVE("曲线"), MARK("水印") }
 
 enum class CropAspect(val label: String, val ratio: Float?) {
     FREE("自由", null), SQUARE("1:1", 1f), FOUR_THREE("4:3", 4f / 3f), THREE_FOUR("3:4", 3f / 4f), SIXTEEN_NINE("16:9", 16f / 9f)
 }
 
+data class Stamp(val style:Int=0, val brand:Int=0, val opacity:Int=85, val size:Int=100, val right:Boolean=false)
 data class EditorState(
+    val stamp: Stamp = Stamp(),
+    val cameraMark: Int = 0,
     val item: MediaItem? = null,
     val preview: ImageBitmap? = null,
     val look: LookState = LookState(),
@@ -65,6 +68,7 @@ class EditorViewModel @Inject constructor(
     private val observeGallery: ObserveGalleryUseCase,
     private val media: MediaRepository,
     private val processor: ImageProcessor,
+    private val prefs: com.littlekenzy.lumencam.domain.repository.SettingsRepository,
     private val exportImage: ExportEditedImageUseCase,
 ) : ViewModel() {
 
@@ -78,6 +82,8 @@ class EditorViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            val initial = prefs.settings.first()
+            _state.update { it.copy(cameraMark=initial.captureMark,stamp=Stamp(opacity=initial.markOpacity)) }
             val item = observeGallery().first().firstOrNull { it.id == mediaId }
             if (item == null) {
                 _state.update { it.copy(error = "未找到照片") }
@@ -88,18 +94,18 @@ class EditorViewModel @Inject constructor(
                 _state.update { s -> s.copy(error = "无法打开照片，请检查原图和相册权限。") }
                 return@launch
             }
-            _state.map { it.look to it.rotation }
+            _state.map { Triple(it.look,it.rotation,it.stamp) }
                 .distinctUntilChanged()
                 .debounce(70)
-                .collect { (look, rotation) -> renderPreview(look, rotation) }
+                .collect { (look, rotation, stamp) -> renderPreview(look, rotation, stamp) }
         }
     }
 
-    private suspend fun renderPreview(look: LookState, rotation: Int) {
+    private suspend fun renderPreview(look: LookState, rotation: Int, stamp:Stamp) {
         val file = source ?: return
         _state.update { it.copy(rendering = true) }
         runCatching {
-            processor.renderPreview(file, look, ProcessOptions(jpegQuality = 90, maxLongEdge = 1440, extraRotation = rotation), maxEdge = 1440)
+            processor.renderPreview(file, look, ProcessOptions(jpegQuality = 90, maxLongEdge = 1440, extraRotation = rotation,captureMark=stamp.style,markBrand=stamp.brand,markRight=stamp.right,markScale=stamp.size,markOpacity=stamp.opacity), maxEdge = 1440)
         }.onSuccess { bmp ->
             _state.update { it.copy(preview = bmp.asImageBitmap(), rendering = false) }
         }.onFailure { t ->
@@ -107,6 +113,12 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    fun setStamp(value:Stamp) = _state.update { it.copy(stamp=value) }
+    fun cameraMark(value:Int) {
+        val opacity=_state.value.stamp.opacity
+        _state.update { it.copy(cameraMark=value) }
+        viewModelScope.launch { prefs.update { it.copy(captureMark=value,markOpacity=opacity) } }
+    }
     fun setTab(tab: EditorTab) = _state.update { it.copy(tab = tab) }
     fun setFilter(f: FilterPreset) = _state.update { it.copy(look = it.look.copy(filter = f)) }
     fun setIntensity(v: Float) = _state.update { it.copy(look = it.look.copy(filterIntensity = v)) }
@@ -133,7 +145,7 @@ class EditorViewModel @Inject constructor(
         s.copy(cropAspect = a, crop = listOf(l, t, l + w, t + h))
     }
 
-    fun resetAll() = _state.update { it.copy(look = LookState(), rotation = 0, crop = listOf(0f, 0f, 1f, 1f), cropAspect = CropAspect.FREE) }
+    fun resetAll() = _state.update { it.copy(stamp=Stamp(),look = LookState(), rotation = 0, crop = listOf(0f, 0f, 1f, 1f), cropAspect = CropAspect.FREE) }
 
     fun export() {
         val st = _state.value
@@ -150,6 +162,7 @@ class EditorViewModel @Inject constructor(
                         maxLongEdge = st.exportQuality.maxLongEdge.coerceAtMost(8192),
                         extraRotation = st.rotation,
                         crop = crop,
+                        captureMark=st.stamp.style,markBrand=st.stamp.brand,markRight=st.stamp.right,markScale=st.stamp.size,markOpacity=st.stamp.opacity,
                     ),
                 )
             }.onSuccess {

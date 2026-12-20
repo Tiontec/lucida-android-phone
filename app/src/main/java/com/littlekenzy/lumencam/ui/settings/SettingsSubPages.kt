@@ -2,6 +2,8 @@ package com.littlekenzy.lumencam.ui.settings
 
 import android.content.Intent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +61,7 @@ import com.littlekenzy.lumencam.feature.eraser.data.ModelDownloadState
 /** 子页面通用骨架：圆形玻璃返回键 + 居中白色标题 + 黑底滚动内容。 */
 @Composable
 private fun SubPageScaffold(
+    scroll: Boolean = true,
     title: String,
     onBack: () -> Unit,
     content: @Composable () -> Unit,
@@ -82,7 +85,7 @@ private fun SubPageScaffold(
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .then(if(scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -99,7 +102,7 @@ private fun SubPageScaffold(
 fun FaultLogPage(onBack: () -> Unit) {
     val entries by AppLog.entries.collectAsStateWithLifecycle()
     var filterAll by remember { mutableStateOf(true) }
-    SubPageScaffold(title = "故障报错日志", onBack = onBack) {
+    SubPageScaffold(scroll=false, title = "故障报错日志", onBack = onBack) {
         SettingsGroupCard {
             SettingsToggleRow(
                 title = "记录日志",
@@ -117,7 +120,7 @@ fun FaultLogPage(onBack: () -> Unit) {
             }
         }
         SettingsGroupCard {
-            val shown = if (filterAll) entries else entries.filter { it.level == AppLog.Level.ERROR }
+            val shown = remember(entries,filterAll) { (if (filterAll) entries else entries.filter { it.level == AppLog.Level.ERROR }).asReversed() }
             if (shown.isEmpty()) {
                 Text(
                     "暂无日志。应用发生错误时会记录在这里。",
@@ -126,7 +129,7 @@ fun FaultLogPage(onBack: () -> Unit) {
                     modifier = Modifier.padding(vertical = 16.dp),
                 )
             } else {
-                shown.asReversed().forEach { e ->
+                LazyColumn(Modifier.fillMaxWidth()) { items(shown) { e ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -138,7 +141,7 @@ fun FaultLogPage(onBack: () -> Unit) {
                                     AppLog.Level.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                             )
-                            Text(e.formatTime(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(remember(e) { e.formatTime() }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(e.tag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(
@@ -147,6 +150,7 @@ fun FaultLogPage(onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                }
                 }
             }
         }

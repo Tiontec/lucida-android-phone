@@ -13,8 +13,8 @@ android {
         applicationId = "com.tiontec.lucida.camera"
         minSdk = 24
         targetSdk = 36
-        versionCode = 40101
-        versionName = "4.1.1"
+        versionCode = 40102
+        versionName = "4.1.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }

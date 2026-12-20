@@ -77,6 +77,13 @@ data class ToneCurve(
         )
 
         /** Lifted-shadow curve used by Night mode post processing. */
+        fun balancedNight(mean:Float, brightFraction:Float):ToneCurve {
+            val lift = ((.52f-mean)/.38f).coerceIn(0f,1f) * (1f-2f*brightFraction).coerceIn(0f,1f)
+            val shoulder = (.025f + .08f*brightFraction).coerceIn(0f,.09f)
+            return ToneCurve(master=listOf(CurvePoint(0f,0f),CurvePoint(.13f,.13f+.066f*lift),
+                CurvePoint(.48f,.48f+.03f*lift),CurvePoint(.8f,.8f-shoulder),CurvePoint(1f,.995f)))
+        }
+
         val NIGHT_LIFT = ToneCurve(
             master = listOf(CurvePoint(0f, 0f), CurvePoint(0.12f, 0.22f), CurvePoint(0.5f, 0.62f), CurvePoint(1f, 1f)),
         )

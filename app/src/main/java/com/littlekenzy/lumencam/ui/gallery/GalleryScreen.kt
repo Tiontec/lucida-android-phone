@@ -266,7 +266,7 @@ fun GalleryScreen(
                         target >= 3 -> AlbumCollections(state,target == 4,if (target == 4) search else collections,
                             PaddingValues(top=top,bottom=insets.calculateBottomPadding()+90.dp),::browse)
                         filtered.isEmpty() -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
-                            TextButton(onClick={browse(LibraryFilter())}) { Text("没有匹配项 · 显示全部",color=ChengyingUi.Accent) }
+                            TextButton(onClick={browse(LibraryFilter())}) { Text(if(state.filter.category=="由澄影拍摄") "未找到可识别的澄影作品 · 显示全部" else "没有匹配项 · 显示全部",color=ChengyingUi.Accent) }
                         }
                         target < 2 -> PeriodCards(state,target == 0,if (target == 0) years else months,
                             contentPadding, photo, focusId, open={ day -> changePeriod(target+1,day) },

@@ -27,6 +27,7 @@ data class MediaItem(
     val albumName: String = "",
     val inAppAlbum: Boolean = false,
     val favorite: Boolean = false,
+    val ownedByCamera: Boolean = false,
 ) {
     val isLive: Boolean get() = isMotionPhoto || liveVideoUri != null
 }
