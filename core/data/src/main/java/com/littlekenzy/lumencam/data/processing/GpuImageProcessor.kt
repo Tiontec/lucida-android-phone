@@ -2,6 +2,7 @@ package com.littlekenzy.lumencam.data.processing
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.*
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Matrix
@@ -35,6 +36,45 @@ class GpuImageProcessor(
     private val heavyShaders: () -> Boolean,
 ) : ImageProcessor {
 
+    private fun marked(source: Bitmap, options: ProcessOptions): Bitmap {
+        if (options.captureMark == 0) return source
+        val out = if (source.isMutable) source else requireNotNull(source.copy(Bitmap.Config.ARGB_8888,true))
+        val canvas = Canvas(out)
+        val h = minOf(out.width,out.height)*.079f
+        val x = h*.45f
+        val y = out.height-x-h
+        val box = RectF(x,y,x+5.5f*h,y+h)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val alpha = options.markOpacity.coerceIn(30,100)*255/100
+        if (options.captureMark == 1 && h >= 2) {
+            val patch = Bitmap.createBitmap(44,8,Bitmap.Config.ARGB_8888)
+            Canvas(patch).drawBitmap(out,Rect(x.toInt(),y.toInt(),box.right.toInt(),box.bottom.toInt()),Rect(0,0,44,8),paint)
+            canvas.save()
+            canvas.clipPath(Path().apply { addRoundRect(box,h/2,h/2,Path.Direction.CW) })
+            paint.alpha=alpha
+            canvas.drawBitmap(patch,null,box,paint)
+            canvas.restore()
+            patch.recycle()
+            paint.shader=LinearGradient(x,y,x,y+h,0x88778590.toInt(),0xd0121622.toInt(),Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(box,h/2,h/2,paint)
+            paint.shader=null
+            paint.style=Paint.Style.STROKE
+            paint.strokeWidth=h*.018f
+            paint.color=Color.WHITE
+            paint.alpha=alpha/2
+            canvas.drawRoundRect(box,h/2,h/2,paint)
+        }
+        paint.style=Paint.Style.FILL
+        paint.textAlign=Paint.Align.CENTER
+        paint.typeface=Typeface.DEFAULT_BOLD
+        paint.textSize=h*.42f
+        paint.color=Color.WHITE
+        paint.alpha=alpha
+        paint.setShadowLayer(h*.06f,0f,h*.025f,Color.BLACK)
+        canvas.drawText("澄影  /  LUCIDA",box.centerX(),box.centerY()-(paint.ascent()+paint.descent())/2,paint)
+        return out
+    }
+
     override suspend fun process(input: File, output: File, look: LookState, options: ProcessOptions) {
         val hasCustom3DLut = com.littlekenzy.lumencam.domain.model.ActiveLut3DRegistry.current
             ?.let { it.isValid && it.intensity > 0.001f } == true
@@ -44,8 +84,10 @@ class GpuImageProcessor(
         val processed = if (!needsGpu) bitmap else gpu.render(bitmap, look, heavyShaders())
         if (processed !== bitmap) bitmap.recycle()
         withContext(Dispatchers.IO) {
-            output.outputStream().use { processed.compress(Bitmap.CompressFormat.JPEG, options.jpegQuality.coerceIn(1, 100), it) }
-            processed.recycle()
+            val ready = marked(processed,options)
+            if (ready !== processed) processed.recycle()
+            output.outputStream().use { ready.compress(Bitmap.CompressFormat.JPEG, options.jpegQuality.coerceIn(1, 100), it) }
+            ready.recycle()
             copyExif(input, output, options.location)
         }
     }

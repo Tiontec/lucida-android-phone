@@ -18,6 +18,8 @@ object SettingsJsonCodec {
             "schema" to SCHEMA_VERSION.toString(),
             "tierOverride" to quoteOrNull(s.tierOverride?.let(::encodeTier)),
             "saveRawWithJpeg" to s.saveRawWithJpeg.toString(),
+            "captureMark" to s.captureMark.toString(),
+            "markOpacity" to s.markOpacity.toString(),
             "geotag" to s.geotag.toString(),
             "showGrid" to s.showGrid.toString(),
             "showLevel" to s.showLevel.toString(),
@@ -106,6 +108,8 @@ object SettingsJsonCodec {
         return AppSettings(
             tierOverride = map["tierOverride"]?.let(::decodeTier),
             saveRawWithJpeg = map["saveRawWithJpeg"]?.toBooleanStrictOrNull() ?: d.saveRawWithJpeg,
+            captureMark = map["captureMark"]?.toIntOrNull()?.coerceIn(0,2) ?: d.captureMark,
+            markOpacity = map["markOpacity"]?.toIntOrNull()?.coerceIn(30,100) ?: d.markOpacity,
             geotag = map["geotag"]?.toBooleanStrictOrNull() ?: d.geotag,
             showGrid = map["showGrid"]?.toBooleanStrictOrNull() ?: d.showGrid,
             showLevel = map["showLevel"]?.toBooleanStrictOrNull() ?: d.showLevel,

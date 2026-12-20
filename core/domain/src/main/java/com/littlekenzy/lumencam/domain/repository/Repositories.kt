@@ -68,6 +68,8 @@ data class ProcessOptions(
     val minOutputLongEdge: Int = 0,
     val mirror: Boolean = false,
     val location: GeoLocation? = null,
+    val captureMark: Int = 0,
+    val markOpacity: Int = 85,
 )
 
 /**

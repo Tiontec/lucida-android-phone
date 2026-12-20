@@ -456,7 +456,7 @@ class CaptureSuperResZoomUseCase(
         val needsZoomOrUpscale = digitalZoomCrop > 1.001f || minOutputLongEdge > 0
 
         val finalJpeg: File
-        if (!effectiveLook.isIdentity || hasCustom3DLut || mirror || needsCrop || needsZoomOrUpscale) {
+        if (settings.captureMark != 0 || !effectiveLook.isIdentity || hasCustom3DLut || mirror || needsCrop || needsZoomOrUpscale) {
             finalJpeg = File(context.cacheDir, "$baseName.jpg")
             processor.process(
                 input = sourceJpeg,
@@ -469,6 +469,7 @@ class CaptureSuperResZoomUseCase(
                     digitalZoomCrop = digitalZoomCrop.coerceAtLeast(1f),
                     minOutputLongEdge = minOutputLongEdge,
                     mirror = mirror,
+                    captureMark = settings.captureMark, markOpacity = settings.markOpacity,
                     location = geo,
                 ),
             )

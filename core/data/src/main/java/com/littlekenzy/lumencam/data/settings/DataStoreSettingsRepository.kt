@@ -47,6 +47,8 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
     private object Keys {
         val tier = stringPreferencesKey("tier_override")
         val raw = booleanPreferencesKey("raw_jpeg")
+        val captureMark = intPreferencesKey("captureMark")
+        val markOpacity = intPreferencesKey("markOpacity")
         val geotag = booleanPreferencesKey("geotag")
         val grid = booleanPreferencesKey("grid")
         val level = booleanPreferencesKey("level")
@@ -167,6 +169,8 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         return AppSettings(
             tierOverride = resolvedTier,
             saveRawWithJpeg = p[Keys.raw] ?: d.saveRawWithJpeg,
+            captureMark = p[Keys.captureMark] ?: 0,
+            markOpacity = p[Keys.markOpacity] ?: 85,
             geotag = p[Keys.geotag] ?: d.geotag,
             showGrid = p[Keys.grid] ?: d.showGrid,
             showLevel = p[Keys.level] ?: d.showLevel,
@@ -271,6 +275,8 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         val tier = n.tierOverride
         p[Keys.tier] = if (tier == null) TIER_AUTO_SENTINEL else SettingsJsonCodec.encodeTier(tier)
         p[Keys.raw] = n.saveRawWithJpeg
+        p[Keys.captureMark] = n.captureMark
+        p[Keys.markOpacity] = n.markOpacity
         p[Keys.geotag] = n.geotag
         p[Keys.grid] = n.showGrid
         p[Keys.level] = n.showLevel

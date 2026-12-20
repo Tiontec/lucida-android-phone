@@ -129,6 +129,7 @@ fun GalleryScreen(
     var period by rememberSaveable { mutableStateOf(2) }
     val filtered = state.items
     var selectionMode by rememberSaveable { mutableStateOf(false) }
+    var sourceMenu by remember { mutableStateOf(false) }
     var returnTab by rememberSaveable { mutableStateOf(0) }
     var positioned by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.filter,filtered.isEmpty()) {
@@ -330,9 +331,20 @@ fun GalleryScreen(
                 } else GlassIconButton(Icons.Rounded.KeyboardArrowDown,"返回",{ leave() },overGpuGlass=false,tint=Color.White)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f).clickable(enabled=!selecting && tab==0) {
-                    if (state.filter != LibraryFilter()) browse(LibraryFilter())
-                    else changePeriod(if (period == 2) 0 else 2)
+                    sourceMenu = true
                 }) {
+                    androidx.compose.material3.DropdownMenu(expanded=sourceMenu,onDismissRequest={ sourceMenu=false }) {
+                        for (label in listOf("全部照片","由澄影拍摄","年","月","全部")) {
+                            androidx.compose.material3.DropdownMenuItem(text={ Text(label) },onClick={
+                                sourceMenu=false
+                                when(label) {
+                                    "全部照片" -> browse(LibraryFilter())
+                                    "由澄影拍摄" -> browse(LibraryFilter(category=label))
+                                    else -> changePeriod(listOf("年","月","全部").indexOf(label))
+                                }
+                            })
+                        }
+                    }
                     Text(when {
                         selecting -> "已选 ${selection.size} 项"
                         tab == 1 -> "精选集"

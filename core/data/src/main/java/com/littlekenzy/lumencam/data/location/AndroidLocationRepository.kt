@@ -11,6 +11,9 @@ import androidx.core.content.ContextCompat
 import com.littlekenzy.lumencam.domain.model.GeoLocation
 import com.littlekenzy.lumencam.domain.repository.LocationRepository
 import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
 /**
@@ -35,7 +38,20 @@ class AndroidLocationRepository(private val context: Context) : LocationReposito
         val best: Location? = providers
             .mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
             .maxByOrNull { it.time }
-        best?.takeIf { System.currentTimeMillis() - it.time < 10 * 60 * 1000 }?.let {
+        val recent = best?.takeIf { System.currentTimeMillis() - it.time in 0L..120000L }
+        val fresh = if (recent == null && Build.VERSION.SDK_INT >= 30) {
+            val provider = providers.firstOrNull { it != LocationManager.PASSIVE_PROVIDER && runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+            if (provider == null) null else withTimeoutOrNull(1500L) {
+                suspendCancellableCoroutine<Location?> { continuation ->
+                    val signal = android.os.CancellationSignal()
+                    continuation.invokeOnCancellation { signal.cancel() }
+                    try {
+                        lm.getCurrentLocation(provider,signal,context.mainExecutor) { continuation.resume(it) }
+                    } catch (_: RuntimeException) { continuation.resume(null) }
+                }
+            }
+        } else null
+        (recent ?: fresh)?.takeIf { System.currentTimeMillis() - it.time in 0L..120000L }?.let {
             GeoLocation(it.latitude, it.longitude, if (it.hasAltitude()) it.altitude else null, it.time)
         }
     }
