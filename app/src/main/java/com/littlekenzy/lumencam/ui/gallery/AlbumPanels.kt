@@ -2,6 +2,8 @@ package com.littlekenzy.lumencam.ui.gallery
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,7 +53,7 @@ internal fun AlbumDock(tab: Int, period: Int, onTab: (Int)->Unit, onPeriod: (Int
         val wide = maxWidth >= 520.dp
         val levels: @Composable () -> Unit = {
             if (tab == 0) Row(Modifier.width(192.dp).height(44.dp).liquidGlass(pill)
-                .background(shade,pill).padding(4.dp)) {
+                .background(shade,pill).padding(4.dp).scrub(period,onPeriod)) {
                 listOf("年","月","全部").forEachIndexed { i,label ->
                     Box(Modifier.weight(1f).fillMaxHeight().clip(pill)
                         .background(if (period == i) Color.White.copy(.24f) else Color.Transparent)
@@ -64,7 +66,7 @@ internal fun AlbumDock(tab: Int, period: Int, onTab: (Int)->Unit, onPeriod: (Int
         }
         val tabs: @Composable () -> Unit = {
             Row(Modifier.width(258.dp).height(64.dp).liquidGlass(pill)
-                .background(shade,pill).padding(5.dp)) {
+                .background(shade,pill).padding(5.dp).scrub(tab,onTab)) {
                 val icons = listOf(Icons.Rounded.PhotoLibrary,Icons.Rounded.Collections,Icons.Rounded.Search)
                 listOf("图库","精选集","搜索").forEachIndexed { i,label ->
                     val color = if (tab == i) ChengyingUi.Accent else Color.White
@@ -224,6 +226,20 @@ internal fun AlbumCollections(data: GalleryState, search: Boolean, list: LazyLis
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.scrub(selected: Int, choose: (Int)->Unit): Modifier {
+    val latest = rememberUpdatedState(choose)
+    val current = rememberUpdatedState(selected)
+    return pointerInput(Unit) {
+        var last = 0
+        detectHorizontalDragGestures(onDragStart={ last=current.value }) { change,_ ->
+            change.consume()
+            val next = (change.position.x * 3 / size.width.coerceAtLeast(1)).toInt().coerceIn(0,2)
+            if (last != next) { last=next; latest.value(next) }
         }
     }
 }

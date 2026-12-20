@@ -192,7 +192,7 @@ fun GalleryScreen(
     }
     val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        vm.importUris(uris.toList())
+        vm.importUris(uris.toList(), tab == 0 && returnTab == 1)
     }
     LaunchedEffect(Unit) {
         vm.deleteRequests.collect { deleteLauncher.launch(IntentSenderRequest.Builder(it).build()) }
@@ -242,6 +242,11 @@ fun GalleryScreen(
                 AnimatedContent(targetState=page, modifier=Modifier.fillMaxSize(),
                     transitionSpec={
                         if (reduceMotion) return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
+                        if (initialState >= 3 || targetState >= 3) {
+                            val dir = if (targetState >= 3) -1 else 1
+                            return@AnimatedContent (slideInHorizontally(tween(345)) { dir*it/4 } + fadeIn(tween(275)))
+                                .togetherWith(slideOutHorizontally(tween(345)) { -dir*it/4 } + fadeOut(tween(245)))
+                        }
                         val deeper = targetState > initialState
                         val scale = if (initialState < 3 && targetState < 3) .88f else .975f
                         (fadeIn(tween(235)) + scaleIn(tween(330),initialScale=if (deeper) scale else 1f/scale))
@@ -325,7 +330,7 @@ fun GalleryScreen(
             Row(Modifier.fillMaxWidth().padding(top=insets.calculateTopPadding()+6.dp,start=10.dp,end=8.dp),
                 verticalAlignment=Alignment.CenterVertically) {
                 if (tab == 0 && returnTab != 0 && !selecting) {
-                    TextButton(onClick={ leave() }) {
+                    TextButton(modifier=Modifier.liquidGlass(RoundedCornerShape(24.dp)),onClick={ leave() }) {
                         Text(if (returnTab == 1) "‹ 精选集" else "‹ 搜索",color=ChengyingUi.Accent)
                     }
                 } else GlassIconButton(Icons.Rounded.KeyboardArrowDown,"返回",{ leave() },overGpuGlass=false,tint=Color.White)
@@ -333,36 +338,39 @@ fun GalleryScreen(
                 Column(Modifier.weight(1f).clickable(enabled=!selecting && tab==0) {
                     sourceMenu = true
                 }) {
-                    androidx.compose.material3.DropdownMenu(expanded=sourceMenu,onDismissRequest={ sourceMenu=false }) {
-                        for (label in listOf("全部照片","由澄影拍摄","年","月","全部")) {
+                    androidx.compose.material3.DropdownMenu(modifier=Modifier.liquidGlass(RoundedCornerShape(20.dp)),shape=RoundedCornerShape(20.dp),containerColor=Color.Black.copy(.72f),expanded=sourceMenu,onDismissRequest={ sourceMenu=false }) {
+                        for (label in listOf("全部照片","由澄影拍摄")) {
                             androidx.compose.material3.DropdownMenuItem(text={ Text(label) },onClick={
                                 sourceMenu=false
                                 when(label) {
                                     "全部照片" -> browse(LibraryFilter())
                                     "由澄影拍摄" -> browse(LibraryFilter(category=label))
-                                    else -> changePeriod(listOf("年","月","全部").indexOf(label))
                                 }
                             })
                         }
                     }
+                    Row(verticalAlignment=Alignment.CenterVertically) {
                     Text(when {
                         selecting -> "已选 ${selection.size} 项"
                         tab == 1 -> "精选集"
                         tab == 2 -> "搜索"
-                        else -> "${state.filter.title.ifEmpty { "图库" }} ${filtered.size} ⌄"
-                    },fontSize=21.sp,lineHeight=26.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
+                        else -> "${state.filter.title.ifEmpty { "图库" }} ${filtered.size}"
+                    },modifier=Modifier.weight(1f,fill=false),fontSize=21.sp,lineHeight=26.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
                         color=Color.White,fontWeight=FontWeight.Bold)
+                    if (tab == 0 && !selecting) Text("⌄",Modifier.padding(start=4.dp).liquidGlass(RoundedCornerShape(16.dp)).padding(horizontal=6.dp),color=Color.White)
+                    }
                     if (tab == 0 && period == 2 && !selecting) Text(dateText,fontSize=12.sp,
                         lineHeight=16.sp,color=Color.LightGray,maxLines=1)
                 }
                 if (tab == 0 && filtered.isNotEmpty()) {
-                    Text(if (selecting) "取消" else "选择",Modifier.clip(RoundedCornerShape(20.dp))
+                    Text(if (selecting) "取消" else "选择",Modifier.liquidGlass(RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
                         .background(Color.White.copy(.14f)).clickable {
                             if (selecting) { vm.clearSelection(); selectionMode=false }
                             else { if (period != 2) changePeriod(2); selectionMode=true }
                         }.padding(horizontal=10.dp,vertical=10.dp),color=Color.White,fontSize=15.sp)
                 }
-                TextButton(onClick={importLauncher.launch(arrayOf("image/*","video/*"))}) {
+                Spacer(Modifier.width(5.dp))
+                TextButton(modifier=Modifier.liquidGlass(RoundedCornerShape(24.dp)),onClick={importLauncher.launch(arrayOf("image/*","video/*"))}) {
                     Text("导入",color=ChengyingUi.Accent,fontWeight=FontWeight.SemiBold)
                 }
             }

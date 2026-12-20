@@ -59,6 +59,7 @@ internal fun byMonth(items: List<MediaItem>): Map<String, List<MediaItem>> {
 
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext context: Context,
     observeGallery: ObserveGalleryUseCase,
     private val deleteMedia: DeleteMediaUseCase,
     private val mediaRepo: MediaRepository,
@@ -67,6 +68,8 @@ class GalleryViewModel @Inject constructor(
     private val _selection = MutableStateFlow<Set<Long>>(emptySet())
     val selection: StateFlow<Set<Long>> = _selection.asStateFlow()
 
+    private val memberships = context.getSharedPreferences("galleryImports",0)
+    private val cardRevision = MutableStateFlow(0)
     private val revision = MutableStateFlow(0)
     fun refresh() { revision.value++ }
 
@@ -80,7 +83,8 @@ class GalleryViewModel @Inject constructor(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal val state: StateFlow<GalleryState> = revision.flatMapLatest { observeGallery() }
         .distinctUntilChanged()
-        .mapLatest { items -> withContext(Dispatchers.Default) { GalleryIndex(items) } }
+        .combine(cardRevision) { items,_ -> items }
+        .mapLatest { items -> withContext(Dispatchers.Default) { GalleryIndex(items,cards=memberships.all) } }
         .combine(filter) { index, filter -> index to filter }
         .mapLatest { (index, filter) ->
             val result = withContext(Dispatchers.Default) {
@@ -116,13 +120,24 @@ class GalleryViewModel @Inject constructor(
     fun deleteSelected() = delete(state.value.items.filter { it.id in _selection.value })
 
     /** 相册页「导入」：把系统选择器返回的 uri 拷贝进「液态相机」相册。 */
-    fun importUris(uris: List<Uri>) {
+    fun importUris(uris: List<Uri>, toCard: Boolean) {
+        val f = filter.value
+        val card = when {
+            !toCard -> null
+            f.folder.isNotBlank() -> "f:${f.folder}"
+            f.category.isNotBlank() && f.category != "由澄影拍摄" -> "c:${f.category}"
+            else -> null
+        }
         if (uris.isEmpty()) return
         viewModelScope.launch {
             var ok = 0
             uris.forEach { u ->
-                runCatching { mediaRepo.importFromUri(u.toString()) }.getOrNull()?.let { ok++ }
+                runCatching { mediaRepo.importFromUri(u.toString()) }.getOrNull()?.let {
+                    if (card != null) memberships.edit().putString(it.displayName,card).apply()
+                    ok++
+                }
             }
+            if (card != null && ok>0) cardRevision.value++
             _errors.tryEmit(if (ok > 0) "已导入 $ok 个文件" else "导入失败")
         }
     }

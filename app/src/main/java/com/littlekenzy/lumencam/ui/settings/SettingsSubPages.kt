@@ -177,6 +177,24 @@ fun UpdatePage(
                 onClick = { if (!checkingUpdate) onCheckUpdate() },
             )
         }
+        val context = LocalContext.current
+        val records = remember {
+            org.json.JSONArray(context.assets.open("release_history.json").bufferedReader().use { it.readText() })
+        }
+        var history by remember { mutableStateOf(false) }
+        var expanded by remember { mutableStateOf(-1) }
+        SettingsGroupHeader("本次更新")
+        SettingsGroupCard {
+            Text(records.getJSONArray(0).getString(1),modifier=Modifier.padding(12.dp))
+            SettingsRow("历史版本 · ${records.length()-1} 条记录",if (history) "收起" else "展开",onClick={history=!history})
+        }
+        if (history) SettingsGroupCard {
+            for (i in 1 until records.length()) {
+                val row=records.getJSONArray(i)
+                SettingsRow(row.getString(0),if (expanded==i) "收起" else "查看更新内容",onClick={expanded=if(expanded==i) -1 else i})
+                if (expanded==i) Text(row.getString(1),modifier=Modifier.padding(12.dp))
+            }
+        }
         SettingsGroupCard {
             SettingsRow(
                 title = "GitHub 访问令牌",
@@ -208,6 +226,33 @@ fun DeviceCheckPage(
     onBack: () -> Unit,
 ) {
     SubPageScaffold(title = "设备与检测", onBack = onBack) {
+        val context = LocalContext.current
+        var show by remember { mutableStateOf(false) }
+        val report=remember(profile) {
+            val manager=context.getSystemService(android.hardware.camera2.CameraManager::class.java)
+            val concurrent=if(android.os.Build.VERSION.SDK_INT>=30) runCatching {
+                manager?.concurrentCameraIds?.joinToString("、"){it.joinToString(" + ")}?.ifBlank { "未报告可并发组合" }
+            }.getOrNull() else null
+            buildList<String> {
+                add("多摄同时工作 · ${concurrent ?: "系统未提供检测结果"}")
+                profile?.lenses?.forEach { lens ->
+                    val c=profile.capabilities[lens.cameraId]
+                    val side=if(lens.facing.name=="BACK") "后置" else "前置"
+                    add("$side ${lens.label}× · ID ${lens.cameraId}\n等效 ${lens.equivalentFocalMm.toInt()} mm · 变焦 ${c?.zoomRange?.lower}–${c?.zoomRange?.upper}× · ${c?.maxAeFps} fps · RAW ${if(c?.rawSize!=null) "支持" else "未报告"}")
+                }
+            }
+        }
+        SettingsGroupCard {
+            SettingsRow("摄像头检测",if(show) "收起" else "查看镜头和多摄同时工作能力",onClick={show=!show})
+            if(show) {
+                report.forEach { SettingsRow(it) }
+                SettingsRow("复制检测结果",onClick={
+                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
+                        android.content.ClipData.newPlainText("澄影",report.joinToString("\n")))
+                    android.widget.Toast.makeText(context,"已复制检测结果",android.widget.Toast.LENGTH_SHORT).show()
+                })
+            }
+        }
         SettingsGroupCard {
             SettingsRow(title = "画质档位", subtitle = "所有档位都保留取景玻璃折射。可按设备性能选择画质。")
             Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
