@@ -9,6 +9,30 @@ internal fun dockPosition(x:Float, width:Int, rtl:Boolean):Float {
     return if (rtl) 2f-physical else physical
 }
 
+/** A hold previews the touched slot. Only a horizontal drag commits a new slot.
+ * A short tap is handled by the original accessible buttons. */
+internal class DockTouch(private val x:Float,private val y:Float,private val slop:Float) {
+    private enum class Phase { Waiting, Holding, Dragging, Ended }
+    private var phase = Phase.Waiting
+    val waiting get() = phase == Phase.Waiting
+    val refracts get() = phase == Phase.Holding || phase == Phase.Dragging
+    val dragging get() = phase == Phase.Dragging
+
+    fun hold() { if (waiting) phase=Phase.Holding }
+    fun move(px:Float,py:Float) {
+        if (phase==Phase.Ended || dragging) return
+        val dx=abs(px-x)
+        val dy=abs(py-y)
+        if (dx>slop && dx>=dy) phase=Phase.Dragging
+        else if (dy>slop && waiting) phase=Phase.Ended
+    }
+    fun end(position:Float,selected:Int,cancelled:Boolean):Int {
+        val target=if (dragging && !cancelled) position.roundToInt().coerceIn(0,2) else selected
+        phase=Phase.Ended
+        return target
+    }
+}
+
 internal data class DockSettle(val from:Float, val to:Int, val duration:Int)
 
 internal fun dockSettle(position:Float, target:Int, reduce:Boolean):DockSettle {

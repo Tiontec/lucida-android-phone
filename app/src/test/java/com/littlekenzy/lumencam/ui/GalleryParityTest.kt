@@ -81,6 +81,45 @@ class GalleryParityTest {
         assertEquals(24,galleryColumns(16,29f))
     }
 
+    @Test fun dockNeverRefractsAtRestOrOnTap() {
+        val tap=DockTouch(20f,15f,8f)
+        assertFalse(tap.refracts)
+        tap.move(23f,13f)
+        assertTrue(tap.waiting)
+        assertFalse(tap.refracts)
+        assertEquals(0,tap.end(1f,0,false))
+        tap.hold()
+        assertFalse(tap.refracts)
+        val vertical=DockTouch(20f,15f,8f)
+        vertical.move(24f,30f)
+        vertical.hold()
+        assertFalse(vertical.refracts)
+    }
+
+    @Test fun holdPreviewsWithoutCommitAndDragReleasesImmediately() {
+        for (current in 0..2) for (target in 0..2) {
+            val held=DockTouch(10f,8f,8f)
+            held.hold()
+            assertTrue(held.refracts)
+            held.move(14f,10f)
+            assertFalse(held.dragging)
+            assertEquals(current,held.end(target.toFloat(),current,false))
+            assertFalse(held.refracts)
+            for (afterHold in listOf(true,false)) for (cancel in listOf(false,true)) {
+                val drag=DockTouch(12f,12f,8f)
+                if (afterHold) drag.hold()
+                drag.move(48f,10f)
+                assertTrue(drag.refracts && drag.dragging)
+                val result=drag.end(target.toFloat(),current,cancel)
+                assertEquals(if (cancel) current else target,result)
+                assertFalse(drag.refracts)
+                drag.hold()
+                drag.move(11f,12f)
+                assertFalse(drag.refracts)
+            }
+        }
+    }
+
     @Test fun albumDockCommitsFromFingerWithoutReplayingOldSelection() {
         for (width in listOf(184,248,553,744)) {
             for (rtl in listOf(false,true)) {

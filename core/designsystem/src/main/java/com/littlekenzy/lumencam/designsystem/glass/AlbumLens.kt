@@ -18,22 +18,22 @@ import com.littlekenzy.lumencam.domain.model.Dial
 import kotlin.math.roundToInt
 
 /**
- * Record the entire stationary pill (including the already refracted photo, icons
- * and text) before adding the moving glass. Keep the optical slice local to one
+ * During a hold or drag, record the photo, icons and text together before
+ * adding the moving glass. Keep the optical slice local to one
  * segment. The drag offset is read at draw time, never from a translated view's
  * last layout pass. No bitmap readback, recursive sampling or duplicate hit areas.
  */
 @Composable
-fun Modifier.albumDockLens(inset: Dp, position: () -> Float): Modifier {
+fun Modifier.albumDockLens(inset: Dp, active: () -> Boolean, position: () -> Float): Modifier {
     val strip = rememberGraphicsLayer()
     val slice = rememberGraphicsLayer()
     val tune = glassTune()
     val bend = tune.ratio(Dial.BEND).coerceIn(0f,2f)
     val edge = tune[Dial.EDGE].dp
     val light = tune.ratio(Dial.SHINE).coerceIn(0f,1.5f)
-    val legacy = if (Build.VERSION.SDK_INT < 33) LocalPhotoLayer.current else null
+    val source = LocalPhotoLayer.current
     val origin = remember { mutableStateOf(Offset.Zero) }
-    return onGloballyPositioned { if (legacy != null) origin.value = it.positionInRoot() }
+    return onGloballyPositioned { if (source != null) origin.value = it.positionInRoot() }
         .drawWithCache {
             val pad = inset.toPx()
             val step = (size.width-2*pad).coerceAtLeast(3f)/3f
@@ -50,12 +50,17 @@ fun Modifier.albumDockLens(inset: Dp, position: () -> Float): Modifier {
             } else null
             slice.renderEffect = effect
             onDrawWithContent {
+                // Idle, tapping and snapping all draw the real controls. Never
+                // resample glyphs, including on the pre-33 magnifier path.
+                if (!active() || bend == 0f) {
+                    drawContent()
+                    return@onDrawWithContent
+                }
                 strip.record {
-                    // Before Android 13 the outer glass is translucent. Include
-                    // the gallery behind it for the clipped magnifier as well.
-                    if (legacy != null) {
-                        val delta = legacy.origin.value-origin.value
-                        translate(delta.x,delta.y) { drawLayer(legacy.layer) }
+                    drawRect(Color.Black)
+                    if (source != null) {
+                        val delta = source.origin.value-origin.value
+                        translate(delta.x,delta.y) { drawLayer(source.layer) }
                     }
                     this@onDrawWithContent.drawContent()
                 }

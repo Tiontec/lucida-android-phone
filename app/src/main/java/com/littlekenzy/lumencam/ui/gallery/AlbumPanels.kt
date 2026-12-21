@@ -2,7 +2,15 @@ package com.littlekenzy.lumencam.ui.gallery
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -258,7 +266,8 @@ private fun DockStrip(selected: Int, choose: (Int)->Unit, modifier: Modifier, in
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
     var position by remember { mutableFloatStateOf(selected.toFloat()) }
-    var dragging by remember { mutableStateOf(false) }
+    val focused = LocalWindowInfo.current.isWindowFocused
+    var optical by remember { mutableStateOf(false) }
     val motion = remember { mutableStateOf<Job?>(null) }
 
     // One displayed position for taps, drags, cancellation and programmatic
@@ -273,25 +282,76 @@ private fun DockStrip(selected: Int, choose: (Int)->Unit, modifier: Modifier, in
             }
         }
     }
-    LaunchedEffect(selected,reduce) { if (!dragging) settle(selected) }
-    Row(modifier.albumDockLens(inset) { position }.liquidGlass(pill)
-        .background(Color.Black.copy(.44f),pill).padding(inset)
-        .pointerInput(rtl,reduce) {
-            detectHorizontalDragGestures(
-                onDragStart={
-                    motion.value?.cancel()
-                    dragging=true
-                    position=dockPosition(it.x,size.width,rtl)
-                },
-                onDragCancel={ dragging=false; settle(current) },
-                onDragEnd={
-                    val next=(position+.5f).toInt()
-                    dragging=false
-                    if (next==current) settle(current) else latest(next)
+    LaunchedEffect(selected,reduce) { if (!optical) settle(selected) }
+    Row(modifier.albumDockLens(inset,active={ optical }) { position }
+        .liquidGlass(pill,refractBackdrop=false)
+        .background(Color.Black.copy(.52f),pill).padding(inset)
+        .drawBehind {
+            // Selection is always below the real text and icons, even during
+            // tap animations and the last few pixels of drag alignment.
+            val w=size.width/3f
+            val left=w*(if (rtl) 2f-position else position)
+            val offset=Offset(left,0f)
+            val bounds=Size(w,size.height)
+            val radius=CornerRadius(bounds.minDimension/2f)
+            drawRoundRect(Color.White.copy(.15f),offset,bounds,radius)
+            drawRoundRect(Color.White.copy(.32f),offset,bounds,radius,style=Stroke(.8.dp.toPx()))
+        }
+        .pointerInput(rtl,reduce,focused) {
+            if (!focused) return@pointerInput
+            val slop=viewConfiguration.touchSlop
+            val holdMillis=viewConfiguration.longPressTimeoutMillis
+            awaitEachGesture {
+                val down=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
+                if (down.isConsumed) return@awaitEachGesture
+                val touch=DockTouch(down.position.x,down.position.y,slop)
+                var finger=down.position
+                // Observe before the child clickable. Leave ordinary taps alone.
+                val early=withTimeoutOrNull(holdMillis) {
+                    while (touch.waiting) {
+                        val event=awaitPointerEvent(PointerEventPass.Initial)
+                        val c=event.changes.singleOrNull()
+                        if (c==null || c.id!=down.id || c.isConsumed || !c.pressed) {
+                            if (c==null) event.changes.forEach { it.consume() }
+                            return@withTimeoutOrNull true
+                        }
+                        finger=c.position
+                        touch.move(finger.x,finger.y)
+                        if (!touch.waiting) c.consume()
+                    }
+                    true
                 }
-            ) { change,_ ->
-                change.consume()
-                position=dockPosition(change.position.x,size.width,rtl)
+                if (early==null) touch.hold()
+                if (!touch.refracts) return@awaitEachGesture
+                motion.value?.cancel()
+                optical=true
+                val width=size.width
+                position=if (touch.dragging) dockPosition(finger.x,width,rtl)
+                    else (dockPosition(finger.x,width,rtl)+.5f).toInt().toFloat()
+                var cancelled=true
+                val margin=44.dp.toPx()
+                try {
+                    while (true) {
+                        val event=awaitPointerEvent(PointerEventPass.Initial)
+                        val c=event.changes.singleOrNull()
+                        if (c==null || c.id!=down.id || c.isConsumed) {
+                            event.changes.forEach { it.consume() }
+                            break
+                        }
+                        c.consume()
+                        if (!c.pressed) {
+                            cancelled=c.position.x !in -margin..(width+margin) ||
+                                c.position.y !in -margin..(size.height+margin)
+                            break
+                        }
+                        touch.move(c.position.x,c.position.y)
+                        if (touch.dragging) position=dockPosition(c.position.x,width,rtl)
+                    }
+                } finally {
+                    val target=touch.end(position,current,cancelled)
+                    optical=false
+                    if (target==current) settle(current) else latest(target)
+                }
             }
         },content=content)
 }
