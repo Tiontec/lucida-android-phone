@@ -4,6 +4,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
@@ -98,6 +111,17 @@ import com.littlekenzy.lumencam.domain.model.MediaItem
 import com.littlekenzy.lumencam.domain.model.MediaType
 import com.littlekenzy.lumencam.ui.permissions.Permissions
 
+private class CardMask(private val frame:CardFrame):Shape {
+    override fun createOutline(size:Size, layoutDirection:LayoutDirection, density:Density):Outline {
+        val x=(size.width-frame.width)/2f
+        val y=(size.height-frame.height)/2f
+        return Outline.Rounded(RoundRect(x,y,size.width-x,size.height-y,frame.radius,frame.radius))
+    }
+}
+
+private const val CARD_MS = 365
+private val cardCurve = CubicBezierEasing(.23f,.78f,.22f,1f)
+
 /**
  * Built-in gallery for the "液态相机" album: adaptive grid, LIVE / RAW / video badges,
  * long-press a Live Photo to play its motion inline, select mode for share/delete.
@@ -132,13 +156,44 @@ fun GalleryScreen(
     var sourceMenu by remember { mutableStateOf(false) }
     var returnTab by rememberSaveable { mutableStateOf(0) }
     var positioned by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.filter,filtered.isEmpty()) {
-        if (filtered.isNotEmpty() && !positioned) {
+    val galleryLocation = remember { CardLocation() }
+    val catalogRows = rememberSaveableStateHolder()
+    var pending by remember { mutableStateOf<LibraryFilter?>(null) }
+    var cardOrigin by remember { mutableStateOf<AlbumCardOrigin?>(null) }
+    var zoom by remember { mutableStateOf<AlbumCardOrigin?>(null) }
+    var exiting by remember { mutableStateOf<GalleryState?>(null) }
+
+    // Do not open on the previous filter while the new index is being built.
+    fun openCollection(filter:LibraryFilter, rect:Rect?) {
+        if (tab==0 || pending!=null) return
+        val parent=galleryLocation.rect()
+        cardOrigin = if (rect==null || parent==null || rect.isEmpty || parent.isEmpty) null else
+            AlbumCardOrigin(rect.center.x-parent.left,rect.center.y-parent.top,rect.width,rect.height,
+                parent.width,parent.height,minOf(rect.width,rect.height)*.16f)
+        pending=filter
+        vm.browse(filter)
+    }
+    LaunchedEffect(pending,state.filter,state.loading) {
+        if (pending!=null && pending==state.filter && !state.loading && tab!=0) {
+            returnTab=tab
+            pending=null
+            zoom=cardOrigin
+            if (filtered.isNotEmpty()) grid.requestScrollToItem(filtered.lastIndex)
+            positioned=filtered.isNotEmpty()
+            tab=0
+            period=2
+            selectionMode=false
+        }
+    }
+    LaunchedEffect(tab,state.filter,filtered.isEmpty()) {
+        if (tab==0 && filtered.isNotEmpty() && !positioned) {
             grid.requestScrollToItem(filtered.lastIndex)
             positioned = true
         }
     }
     fun browse(filter: LibraryFilter) {
+        pending=null
+        zoom=null
         if (tab != 0) returnTab = tab
         if (filter == LibraryFilter()) returnTab = 0
         positioned = false
@@ -151,6 +206,8 @@ fun GalleryScreen(
     }
     var focusId by rememberSaveable { mutableStateOf<Long?>(null) }
     fun changePeriod(next: Int, day: DayCover? = null) {
+        if (next == period && day == null) return
+        zoom=null
         val current = when (period) {
             0 -> state.timeline.years.getOrNull(years.firstVisibleItemIndex)?.covers?.firstOrNull()
             1 -> state.timeline.months.getOrNull(months.firstVisibleItemIndex)?.covers?.firstOrNull()
@@ -202,6 +259,13 @@ fun GalleryScreen(
     val wide = LocalConfiguration.current.screenWidthDp >= 520
     val reduceMotion = com.littlekenzy.lumencam.designsystem.glass.rememberReduceMotion()
     val page = if (tab == 0) period else tab+2
+    val pages = updateTransition(page,label="图库层级")
+    LaunchedEffect(pages.currentState,pages.targetState) {
+        if (pages.currentState == pages.targetState) {
+            exiting=null
+            zoom=null
+        }
+    }
     val top = insets.calculateTopPadding() + if (hasReadAccess) 72.dp else 120.dp
     val bottom = insets.calculateBottomPadding() + if (wide || selecting) 86.dp else 136.dp
     val contentPadding = PaddingValues(top=top,bottom=bottom)
@@ -215,11 +279,18 @@ fun GalleryScreen(
     fun leave() {
         when {
             selecting -> { selectionMode = false; vm.clearSelection() }
-            tab != 0 -> tab = 0
+            pending != null -> { pending=null; vm.browse(state.filter) }
+            tab != 0 -> { zoom=null; tab=0 }
             returnTab != 0 -> {
-                val origin = returnTab
-                browse(LibraryFilter())
-                tab = origin
+                // The old page must keep its exact cells and scroll offset while
+                // the unfiltered library is being rebuilt behind the catalog.
+                exiting=state
+                zoom=cardOrigin
+                tab=returnTab
+                returnTab=0
+                positioned=false
+                period=2
+                vm.browse(LibraryFilter())
             }
             period != 2 -> changePeriod(2)
             state.filter != LibraryFilter() -> browse(LibraryFilter())
@@ -236,12 +307,20 @@ fun GalleryScreen(
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         PhotoGlassHost(
             enabled = state.groups.isNotEmpty(),
+            recordForDock = true,
             background = Color.Black,
             photos = { recording ->
-                SharedTransitionLayout(Modifier.fillMaxSize().then(recording)) {
-                AnimatedContent(targetState=page, modifier=Modifier.fillMaxSize(),
+                SharedTransitionLayout(Modifier.fillMaxSize().onGloballyPositioned { galleryLocation.coords=it }.then(recording)) {
+                pages.AnimatedContent(modifier=Modifier.fillMaxSize(),
                     transitionSpec={
                         if (reduceMotion) return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
+                        if (zoom != null && (initialState >= 3) != (targetState >= 3)) {
+                            return@AnimatedContent if (targetState < 3) {
+                                (fadeIn(tween(145)) togetherWith fadeOut(tween(220,115))).apply { targetContentZIndex=1f }
+                            } else {
+                                (fadeIn(tween(175)) togetherWith fadeOut(tween(128,CARD_MS-128))).apply { targetContentZIndex=-1f }
+                            }
+                        }
                         if (initialState >= 3 || targetState >= 3) {
                             val dir = if (targetState >= 3) -1 else 1
                             return@AnimatedContent (slideInHorizontally(tween(345)) { dir*it/4 } + fadeIn(tween(275)))
@@ -251,24 +330,46 @@ fun GalleryScreen(
                         val scale = if (initialState < 3 && targetState < 3) .88f else .975f
                         (fadeIn(tween(235)) + scaleIn(tween(330),initialScale=if (deeper) scale else 1f/scale))
                             .togetherWith(fadeOut(tween(170)) + scaleOut(tween(290),targetScale=if (deeper) 1f/scale else scale))
-                    },label="图库层级") { target ->
+                    }) { target ->
                     val visibility = this
+                    val origin = zoom
+                    val progress = transition.animateFloat(transitionSpec={
+                        if (origin!=null && !reduceMotion) tween(CARD_MS,easing=cardCurve) else androidx.compose.animation.core.snap()
+                    },label="精选集卡片") { if (it==EnterExitState.Visible) 1f else 0f }
+                    val cardTransform = if (origin!=null && !reduceMotion && target<3) {
+                        Modifier.graphicsLayer {
+                            if (size.width==origin.parentWidth && size.height==origin.parentHeight) {
+                                val frame=origin.frame(progress.value)
+                                translationX=frame.dx
+                                translationY=frame.dy
+                                scaleX=frame.scale
+                                scaleY=frame.scale
+                                shape=CardMask(frame)
+                                clip=progress.value<1f
+                            }
+                        }
+                    } else Modifier
+                    val data = if (target<3 && page>=3) exiting ?: state else state
+                    val filtered = data.items
                     val photo: @Composable (Long)->Modifier = { id ->
                         if (reduceMotion || target > 2 || (target == 2 && columns > 8)) Modifier
                         else Modifier.sharedElement(rememberSharedContentState(id),visibility,
                             boundsTransform={ _,_ -> tween(360) })
                     }
+                    Box(Modifier.fillMaxSize().then(cardTransform).background(Color.Black)) {
                     when {
-                        state.loading -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { CircularProgressIndicator() }
-                        state.groups.isEmpty() -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                        data.loading -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { CircularProgressIndicator() }
+                        data.groups.isEmpty() -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             EmptyGallery(!hasReadAccess,{ readLauncher.launch(Permissions.READ_MEDIA) })
                         }
-                        target >= 3 -> AlbumCollections(state,target == 4,if (target == 4) search else collections,
-                            PaddingValues(top=top,bottom=insets.calculateBottomPadding()+90.dp),::browse)
+                        target >= 3 -> catalogRows.SaveableStateProvider(target) {
+                            AlbumCollections(data,target == 4,if (target == 4) search else collections,
+                                PaddingValues(top=top,bottom=insets.calculateBottomPadding()+90.dp),::openCollection)
+                        }
                         filtered.isEmpty() -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                             TextButton(onClick={browse(LibraryFilter())}) { Text(if(state.filter.category=="由澄影拍摄") "未找到可识别的澄影作品 · 显示全部" else "没有匹配项 · 显示全部",color=ChengyingUi.Accent) }
                         }
-                        target < 2 -> PeriodCards(state,target == 0,if (target == 0) years else months,
+                        target < 2 -> PeriodCards(data,target == 0,if (target == 0) years else months,
                             contentPadding, photo, focusId, open={ day -> changePeriod(target+1,day) },
                             filter={ day,level -> browse(state.filter.copy(date=day.date,precision=level)) })
                         else -> LazyVerticalGrid(
@@ -320,6 +421,7 @@ fun GalleryScreen(
                         )
                     }
                 }
+                    }
                     }
                 }
                 }
@@ -376,8 +478,13 @@ fun GalleryScreen(
             }
             if (!selecting) {
                 AlbumDock(tab,period,{ next ->
-                    if (tab == 0 && next == 0) browse(LibraryFilter())
-                    else tab = next
+                    if (tab==0 && next==returnTab && returnTab!=0) leave()
+                    else {
+                        if (pending!=null) { pending=null; vm.browse(state.filter) }
+                        zoom=null
+                        if (tab == 0 && next == 0) browse(LibraryFilter())
+                        else tab = next
+                    }
                 },{ changePeriod(it) },Modifier.align(Alignment.BottomCenter)
                     .padding(bottom=insets.calculateBottomPadding()+4.dp))
             }

@@ -80,4 +80,48 @@ class GalleryParityTest {
         assertEquals(1,galleryColumns(2,1f))
         assertEquals(24,galleryColumns(16,29f))
     }
+
+    @Test fun albumDockCommitsFromFingerWithoutReplayingOldSelection() {
+        for (width in listOf(184,248,553,744)) {
+            for (rtl in listOf(false,true)) {
+                for (i in 0..2) {
+                    val center=((if (rtl) 2-i else i)+.5f)*width/3f
+                    val x=dockPosition(center,width,rtl)
+                    assertEquals(i.toFloat(),x,.0001f)
+                    assertEquals(0,dockSettle(x,i,false).duration)
+                }
+                for (x in -60..(width+60)) {
+                    val position=dockPosition(x.toFloat(),width,rtl)
+                    val snap=dockSettle(position,(position+.5f).toInt(),false)
+                    assertEquals(position,snap.from,0f)
+                    assertTrue(kotlin.math.abs(snap.from-snap.to)<=.5f)
+                    assertEquals(0,dockSettle(position,2,true).duration)
+                }
+            }
+        }
+        assertTrue(dockSettle(0f,2,false).duration>dockSettle(1.9f,2,false).duration)
+    }
+
+    @Test fun cardStartsAtScrolledCoverAndReturnsAlongSameBounds() {
+        for (x in listOf(-8f,174f,332f)) {
+            val card=AlbumCardOrigin(x,213f,134f,158f,390f,844f,21f)
+            val start=card.frame(0f)
+            assertEquals(x,start.dx+195f,.001f)
+            assertEquals(213f,start.dy+422f,.001f)
+            assertEquals(134f,start.width*start.scale,.001f)
+            assertEquals(158f,start.height*start.scale,.001f)
+            assertEquals(21f,start.radius*start.scale,.001f)
+            assertEquals(1f,card.frame(1f).scale,0f)
+            assertEquals(0f,card.frame(1f).dx,.001f)
+            assertEquals(0f,card.frame(1f).dy,.001f)
+            for (step in 1..120) {
+                val previous=card.frame((step-1)/120f)
+                val next=card.frame(step/120f)
+                assertTrue(previous.scale < next.scale)
+                assertTrue(previous.height*previous.scale < next.height*next.scale)
+                assertTrue(previous.width*previous.scale < next.width*next.scale)
+                assertTrue(previous.radius*previous.scale > next.radius*next.scale)
+            }
+        }
+    }
 }

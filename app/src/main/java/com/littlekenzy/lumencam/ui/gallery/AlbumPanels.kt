@@ -13,9 +13,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.toSize
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import com.littlekenzy.lumencam.designsystem.glass.albumDockLens
+import com.littlekenzy.lumencam.designsystem.glass.rememberReduceMotion
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -55,8 +65,7 @@ internal fun AlbumDock(tab: Int, period: Int, onTab: (Int)->Unit, onPeriod: (Int
     BoxWithConstraints(modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
         val wide = maxWidth >= 520.dp
         val levels: @Composable () -> Unit = {
-            if (tab == 0) DockStrip(period,onPeriod,Modifier.width(192.dp).height(44.dp).liquidGlass(pill)
-                .background(shade,pill).padding(4.dp)) {
+            if (tab == 0) DockStrip(period,onPeriod,Modifier.width(192.dp).height(44.dp),4.dp) {
                 listOf("年","月","全部").forEachIndexed { i,label ->
                     Box(Modifier.weight(1f).fillMaxHeight().clip(pill)
 
@@ -68,8 +77,7 @@ internal fun AlbumDock(tab: Int, period: Int, onTab: (Int)->Unit, onPeriod: (Int
             }
         }
         val tabs: @Composable () -> Unit = {
-            DockStrip(tab,onTab,Modifier.width(258.dp).height(64.dp).liquidGlass(pill)
-                .background(shade,pill).padding(5.dp)) {
+            DockStrip(tab,onTab,Modifier.width(258.dp).height(64.dp),5.dp) {
                 val icons = listOf(Icons.Rounded.PhotoLibrary,Icons.Rounded.Collections,Icons.Rounded.Search)
                 listOf("图库","精选集","搜索").forEachIndexed { i,label ->
                     val color = if (tab == i) ChengyingUi.Accent else Color.White
@@ -85,7 +93,8 @@ internal fun AlbumDock(tab: Int, period: Int, onTab: (Int)->Unit, onPeriod: (Int
             }
         }
         if (wide) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            levels(); tabs()
+            if (tab==0) levels() else Spacer(Modifier.width(192.dp))
+            tabs()
         } else Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) {
             levels(); tabs()
         }
@@ -170,13 +179,13 @@ internal fun PeriodCards(
 
 @Composable
 internal fun AlbumCollections(data: GalleryState, search: Boolean, list: LazyListState,
-                              padding: PaddingValues, apply: (LibraryFilter)->Unit) {
+                              padding: PaddingValues, apply: (LibraryFilter,Rect?)->Unit) {
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val keyboard = androidx.compose.ui.platform.LocalFocusManager.current
     fun find() {
         if (query.isNotBlank()) {
             keyboard.clearFocus()
-            apply(LibraryFilter(query=query.trim()))
+            apply(LibraryFilter(query=query.trim()),null)
         }
     }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp),state=list,contentPadding=padding,
@@ -198,9 +207,10 @@ internal fun AlbumCollections(data: GalleryState, search: Boolean, list: LazyLis
             item {
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     items(groups,key={it.name}) { g ->
-                        Box(Modifier.size(134.dp,158.dp).clip(RoundedCornerShape(21.dp))
+                        val cover = remember { CardLocation() }
+                        Box(Modifier.size(134.dp,158.dp).onGloballyPositioned { cover.coords=it }.clip(RoundedCornerShape(21.dp))
                             .background(light).clickable {
-                                apply(if (g.folder) LibraryFilter(folder=g.name) else LibraryFilter(category=g.name))
+                                apply(if (g.folder) LibraryFilter(folder=g.name) else LibraryFilter(category=g.name),cover.rect())
                             }) {
                             AlbumThumbnail(g.cover,158.dp,Modifier.fillMaxSize())
                             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(.86f)))))
@@ -220,8 +230,9 @@ internal fun AlbumCollections(data: GalleryState, search: Boolean, list: LazyLis
         items(types.drop(4).chunked(2)) { pair ->
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 pair.forEach { g ->
-                    Row(Modifier.weight(1f).clip(pill).background(Color.White.copy(.10f))
-                        .clickable { apply(LibraryFilter(category=g.name)) }.padding(12.dp),
+                    val cover = remember { CardLocation() }
+                    Row(Modifier.weight(1f).onGloballyPositioned { cover.coords=it }.clip(pill).background(Color.White.copy(.10f))
+                        .clickable { apply(LibraryFilter(category=g.name),cover.rect()) }.padding(12.dp),
                         horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
                         Text(g.name,Modifier.weight(1f),color=Color.White,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                         Text(g.size.toString(),color=Color.LightGray,fontSize=12.sp)
@@ -233,29 +244,54 @@ internal fun AlbumCollections(data: GalleryState, search: Boolean, list: LazyLis
     }
 }
 
+internal class CardLocation {
+    var coords:LayoutCoordinates? = null
+    fun rect():Rect? = coords?.takeIf { it.isAttached }?.let { Rect(it.positionInRoot(),it.size.toSize()) }
+}
+
 @Composable
-private fun DockStrip(selected: Int, choose: (Int)->Unit, modifier: Modifier, content: @Composable RowScope.()->Unit) {
+private fun DockStrip(selected: Int, choose: (Int)->Unit, modifier: Modifier, inset:Dp,
+                      content: @Composable RowScope.()->Unit) {
     val latest by rememberUpdatedState(choose)
     val current by rememberUpdatedState(selected)
-    var drag by remember { mutableStateOf<Float?>(null) }
-    val resting by animateFloatAsState(selected.toFloat(), spring(stiffness=520f),label="相册滑块")
-    BoxWithConstraints(modifier.pointerInput(Unit) {
-        fun index(x:Float) = (x*3f/size.width.coerceAtLeast(1)-.5f).coerceIn(0f,2f)
-        detectHorizontalDragGestures(
-            onDragStart={ drag=index(it.x) },
-            onDragCancel={ drag=null },
-            onDragEnd={
-                val next=drag?.let { (it+.5f).toInt() }
-                drag=null
-                if (next!=null && next!=current) latest(next)
+    val reduce = rememberReduceMotion()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val scope = rememberCoroutineScope()
+    var position by remember { mutableFloatStateOf(selected.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    val motion = remember { mutableStateOf<Job?>(null) }
+
+    // One displayed position for taps, drags, cancellation and programmatic
+    // changes. Never reveal a second animation still sitting at the old tab.
+    fun settle(target:Int) {
+        motion.value?.cancel()
+        val plan = dockSettle(position,target,reduce)
+        if (plan.duration==0) position=target.toFloat()
+        else motion.value=scope.launch {
+            animate(plan.from,plan.to.toFloat(),animationSpec=tween(plan.duration,easing=LinearOutSlowInEasing)) { value,_ ->
+                position=value
             }
-        ) { change,_ -> change.consume(); drag=index(change.position.x) }
-    }) {
-        val cell=maxWidth/3
-        Box(Modifier.width(cell).fillMaxHeight().graphicsLayer {
-            translationX=size.width*(drag ?: resting)
-            scaleY=if(drag!=null) 1.06f else 1f
-        }.liquidGlass(pill).background(light,pill))
-        Row(Modifier.fillMaxSize(),content=content)
+        }
     }
+    LaunchedEffect(selected,reduce) { if (!dragging) settle(selected) }
+    Row(modifier.albumDockLens(inset) { position }.liquidGlass(pill)
+        .background(Color.Black.copy(.44f),pill).padding(inset)
+        .pointerInput(rtl,reduce) {
+            detectHorizontalDragGestures(
+                onDragStart={
+                    motion.value?.cancel()
+                    dragging=true
+                    position=dockPosition(it.x,size.width,rtl)
+                },
+                onDragCancel={ dragging=false; settle(current) },
+                onDragEnd={
+                    val next=(position+.5f).toInt()
+                    dragging=false
+                    if (next==current) settle(current) else latest(next)
+                }
+            ) { change,_ ->
+                change.consume()
+                position=dockPosition(change.position.x,size.width,rtl)
+            }
+        },content=content)
 }
