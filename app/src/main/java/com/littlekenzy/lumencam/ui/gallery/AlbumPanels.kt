@@ -283,9 +283,9 @@ private fun DockStrip(selected: Int, choose: (Int)->Unit, modifier: Modifier, in
         }
     }
     LaunchedEffect(selected,reduce) { if (!optical) settle(selected) }
-    Row(modifier.albumDockLens(inset,active={ optical }) { position }
-        .liquidGlass(pill,refractBackdrop=false)
-        .background(Color.Black.copy(.52f),pill).padding(inset)
+    Row(modifier.liquidGlass(pill)
+        .albumDockLens(inset,active={ optical }) { position }
+        .background(Color.Black.copy(.38f),pill).padding(inset)
         .drawBehind {
             // Selection is always below the real text and icons, even during
             // tap animations and the last few pixels of drag alignment.
@@ -322,7 +322,7 @@ private fun DockStrip(selected: Int, choose: (Int)->Unit, modifier: Modifier, in
                     true
                 }
                 if (early==null) touch.hold()
-                if (!touch.refracts) return@awaitEachGesture
+                if (!touch.enhanced) return@awaitEachGesture
                 motion.value?.cancel()
                 optical=true
                 val width=size.width

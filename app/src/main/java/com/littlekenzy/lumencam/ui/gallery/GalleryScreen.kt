@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -259,6 +260,7 @@ fun GalleryScreen(
     val wide = LocalConfiguration.current.screenWidthDp >= 520
     val reduceMotion = com.littlekenzy.lumencam.designsystem.glass.rememberReduceMotion()
     val page = if (tab == 0) period else tab+2
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val pages = updateTransition(page,label="图库层级")
     LaunchedEffect(pages.currentState,pages.targetState) {
         if (pages.currentState == pages.targetState) {
@@ -321,8 +323,8 @@ fun GalleryScreen(
                                 (fadeIn(tween(175)) togetherWith fadeOut(tween(128,CARD_MS-128))).apply { targetContentZIndex=-1f }
                             }
                         }
-                        if (initialState >= 3 || targetState >= 3) {
-                            val dir = if (targetState >= 3) -1 else 1
+                        val dir = albumSlideDirection(initialState, targetState, rtl)
+                        if (dir != 0) {
                             return@AnimatedContent (slideInHorizontally(tween(345)) { dir*it/4 } + fadeIn(tween(275)))
                                 .togetherWith(slideOutHorizontally(tween(345)) { -dir*it/4 } + fadeOut(tween(245)))
                         }

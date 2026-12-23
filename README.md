@@ -1,11 +1,11 @@
-# 澄影相机 Android 4.1.4
+# 澄影相机 Android 4.1.5
 
-[正式发行版与源码](https://github.com/Tiontec/lucida-android-phone/releases) · [中文更新说明](CHANGES.md) · [构建记录](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-4.1.4)
-[受保护环境自动签名](tools/AUTO_SIGN.md) · [离线签名](tools/OFFLINE.md)
+[正式发行版与源码](https://github.com/Tiontec/lucida-android-phone/releases) · [中文更新说明](CHANGES.md) · [构建记录](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-4.1.5)
+[受保护环境自动签名](tools/AUTO_SIGN.md)
 
-基于 Android 4.0.8，保留丝滑变焦。图库新增年月卡片、精选集、搜索、连续胶片条、实况短预览和共享索引。参考 [澄影 iOS 6.7.0](https://github.com/Tiontec/lucida-camera-iOS/tree/d8c4227005a0fe0de72bbdffbbc6e47e12cd27ce/Rebuild/Sources) 的 DualAlbumViewController、AlbumPeriodsView、AlbumNavigation 与 PhotoStrip。用 Android MediaStore、Jetpack Compose 和 Media3 实现。
+基于 [Android 4.1.4](https://github.com/Tiontec/lucida-android-phone/tree/v4.1.4)，改进相册液态玻璃、切页方向和多功能面板。保留丝滑变焦。图库新增年月卡片、精选集、搜索、连续胶片条、实况短预览和共享索引。参考 [澄影 iOS 6.7.0](https://github.com/Tiontec/lucida-camera-iOS/tree/d8c4227005a0fe0de72bbdffbbc6e47e12cd27ce/Rebuild/Sources) 的 DualAlbumViewController、AlbumPeriodsView、AlbumNavigation 与 PhotoStrip。用 Android MediaStore、Jetpack Compose 和 Media3 实现。
 
-使用 JDK 21、Android SDK 36 和仓库 Gradle Wrapper。运行 `./gradlew :core:domain:testDebugUnitTest --tests "*Zoom*"` 检查变焦。正式发行使用 `./gradlew :app:assembleDistribution` 生成原包名未签名包，须在离线环境完成固定签名并通过验签。请勿直接安装 candidate.apk。仅使用 [正式发行版](https://github.com/Tiontec/lucida-android-phone/releases/latest) 的签名安装包进行覆盖更新。
+使用 JDK 21、Android SDK 36 和仓库 Gradle Wrapper。运行 `./gradlew :core:domain:testDebugUnitTest --tests "*Zoom*"` 检查变焦。正式发行使用 `./gradlew :app:assembleDistribution` 生成原包名未签名包，仅由受保护的 android-release 分支和同名环境使用原证书自动签名，验签通过后发布。请勿直接安装 candidate.apk。仅使用 [正式发行版](https://github.com/Tiontec/lucida-android-phone/releases/latest) 的签名安装包进行覆盖更新。
 
 ## 上游项目说明与许可
 

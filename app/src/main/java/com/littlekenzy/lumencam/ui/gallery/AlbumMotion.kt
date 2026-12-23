@@ -4,6 +4,12 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/** Pages 0..2 share the Library tab. Leave transitions within that tab to the timeline. */
+internal fun albumSlideDirection(from: Int, to: Int, rtl: Boolean): Int {
+    val direction = to.coerceAtLeast(2).compareTo(from.coerceAtLeast(2))
+    return if (rtl) -direction else direction
+}
+
 internal fun dockPosition(x:Float, width:Int, rtl:Boolean):Float {
     val physical = (x*3f/width.coerceAtLeast(1)-.5f).coerceIn(0f,2f)
     return if (rtl) 2f-physical else physical
@@ -15,7 +21,7 @@ internal class DockTouch(private val x:Float,private val y:Float,private val slo
     private enum class Phase { Waiting, Holding, Dragging, Ended }
     private var phase = Phase.Waiting
     val waiting get() = phase == Phase.Waiting
-    val refracts get() = phase == Phase.Holding || phase == Phase.Dragging
+    val enhanced get() = phase == Phase.Holding || phase == Phase.Dragging
     val dragging get() = phase == Phase.Dragging
 
     fun hold() { if (waiting) phase=Phase.Holding }

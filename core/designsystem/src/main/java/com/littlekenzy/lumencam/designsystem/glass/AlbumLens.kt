@@ -18,24 +18,22 @@ import com.littlekenzy.lumencam.domain.model.Dial
 import kotlin.math.roundToInt
 
 /**
- * During a hold or drag, record the photo, icons and text together before
- * adding the moving glass. Keep the optical slice local to one
- * segment. The drag offset is read at draw time, never from a translated view's
- * last layout pass. No bitmap readback, recursive sampling or duplicate hit areas.
+ * The surrounding liquidGlass draws the full pill. The selected segment samples
+ * the very same photo layer independently, before any labels or icons are drawn.
+ * Moving the segment only changes its crop, never the size of the controls.
  */
 @Composable
 fun Modifier.albumDockLens(inset: Dp, active: () -> Boolean, position: () -> Float): Modifier {
-    val strip = rememberGraphicsLayer()
+    val source = LocalPhotoLayer.current ?: return this
     val slice = rememberGraphicsLayer()
     val tune = glassTune()
     val bend = tune.ratio(Dial.BEND).coerceIn(0f,2f)
     val edge = tune[Dial.EDGE].dp
     val light = tune.ratio(Dial.SHINE).coerceIn(0f,1.5f)
-    val source = LocalPhotoLayer.current
     val origin = remember { mutableStateOf(Offset.Zero) }
-    return onGloballyPositioned { if (source != null) origin.value = it.positionInRoot() }
+    return onGloballyPositioned { origin.value = it.positionInRoot() }
         .drawWithCache {
-            val pad = inset.toPx()
+            val pad = inset.roundToPx().toFloat()
             val step = (size.width-2*pad).coerceAtLeast(3f)/3f
             val pixels = IntSize(step.roundToInt(),(size.height-2*pad).roundToInt().coerceAtLeast(1))
             val extent = Size(pixels.width.toFloat(),pixels.height.toFloat())
@@ -45,39 +43,38 @@ fun Modifier.albumDockLens(inset: Dp, active: () -> Boolean, position: () -> Flo
                 Color.White.copy(.44f)),Offset.Zero,Offset(extent.width,extent.height))
             val gleam = Brush.verticalGradient(listOf(Color.White.copy(.24f),Color.White.copy(.095f),
                 Color.White.copy(.16f)),0f,extent.height)
-            val effect = if (Build.VERSION.SDK_INT >= 33) {
-                dockEffect(extent,bend,edge.toPx())
-            } else null
-            slice.renderEffect = effect
-            onDrawWithContent {
-                // Idle, tapping and snapping all draw the real controls. Never
-                // resample glyphs, including on the pre-33 magnifier path.
-                if (!active() || bend == 0f) {
-                    drawContent()
-                    return@onDrawWithContent
-                }
-                strip.record {
-                    drawRect(Color.Black)
-                    if (source != null) {
-                        val delta = source.origin.value-origin.value
+            // Cache both effects. Neither dragging nor scrolling compiles a new shader.
+            val resting = if (Build.VERSION.SDK_INT >= 33 && bend > 0f)
+                dockEffect(extent,bend,edge.toPx()) else null
+            val pressed = if (Build.VERSION.SDK_INT >= 33 && bend > 0f)
+                dockEffect(extent,bend*1.55f,edge.toPx()) else null
+            onDrawBehind {
+                if (bend == 0f) return@onDrawBehind
+                val delta = source.origin.value - origin.value
+                val held = active()
+                val effect = if (held) pressed else resting
+                // No RuntimeShader on older devices. The enclosing pill already
+                // clips to its outline, so a local scale is sufficient here.
+                if (effect == null) {
+                    scale(1f + .035f*bend, pivot=center) {
                         translate(delta.x,delta.y) { drawLayer(source.layer) }
                     }
-                    this@onDrawWithContent.drawContent()
                 }
-                drawLayer(strip)
                 val logical = position().coerceIn(0f,2f)
                 val x = pad + step * if (layoutDirection == LayoutDirection.Rtl) 2f-logical else logical
+                slice.renderEffect = effect
                 slice.record(size=pixels) {
-                    val magnification = if (effect == null) 1f + .085f*bend else 1f
+                    val magnification = if (effect == null) 1f + (if (held) .14f else .085f)*bend else 1f
                     scale(scale=magnification,pivot=center) {
-                        translate(-x,-pad) { drawLayer(strip) }
+                        translate(delta.x-x,delta.y-pad) { drawLayer(source.layer) }
                     }
                 }
                 translate(x,pad) {
                     clipPath(outline) {
                         drawLayer(slice)
-                        drawRect(gleam,size=extent)
-                        drawPath(outline,border,alpha=(light*.9f).coerceAtMost(1f),style=Stroke(1.8.dp.toPx()))
+                        val shine = (light * if (held) 1f else .65f).coerceAtMost(1f)
+                        drawRect(gleam,size=extent,alpha=shine)
+                        drawPath(outline,border,alpha=shine,style=Stroke(1.8.dp.toPx()))
                     }
                 }
             }
