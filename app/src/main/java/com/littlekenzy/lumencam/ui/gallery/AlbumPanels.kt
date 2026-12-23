@@ -32,7 +32,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import com.littlekenzy.lumencam.designsystem.glass.albumDockLens
+import com.littlekenzy.lumencam.designsystem.glass.albumDockGlass
 import com.littlekenzy.lumencam.designsystem.glass.rememberReduceMotion
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
-import com.littlekenzy.lumencam.designsystem.glass.liquidGlass
 import com.littlekenzy.lumencam.designsystem.theme.ChengyingUi
 import com.littlekenzy.lumencam.domain.model.MediaItem
 
@@ -283,9 +282,8 @@ private fun DockStrip(selected: Int, choose: (Int)->Unit, modifier: Modifier, in
         }
     }
     LaunchedEffect(selected,reduce) { if (!optical) settle(selected) }
-    Row(modifier.liquidGlass(pill)
-        .albumDockLens(inset,active={ optical }) { position }
-        .background(Color.Black.copy(.38f),pill).padding(inset)
+    Row(modifier.albumDockGlass(pill, inset, active = { focused && optical }) { position }
+        .background(Color.Black.copy(.28f),pill).padding(inset)
         .drawBehind {
             // Selection is always below the real text and icons, even during
             // tap animations and the last few pixels of drag alignment.
@@ -294,8 +292,8 @@ private fun DockStrip(selected: Int, choose: (Int)->Unit, modifier: Modifier, in
             val offset=Offset(left,0f)
             val bounds=Size(w,size.height)
             val radius=CornerRadius(bounds.minDimension/2f)
-            drawRoundRect(Color.White.copy(.15f),offset,bounds,radius)
-            drawRoundRect(Color.White.copy(.32f),offset,bounds,radius,style=Stroke(.8.dp.toPx()))
+            drawRoundRect(Color.White.copy(.12f),offset,bounds,radius)
+            drawRoundRect(Color.White.copy(.36f),offset,bounds,radius,style=Stroke(.8.dp.toPx()))
         }
         .pointerInput(rtl,reduce,focused) {
             if (!focused) return@pointerInput
@@ -322,7 +320,7 @@ private fun DockStrip(selected: Int, choose: (Int)->Unit, modifier: Modifier, in
                     true
                 }
                 if (early==null) touch.hold()
-                if (!touch.enhanced) return@awaitEachGesture
+                if (!touch.lensActive) return@awaitEachGesture
                 motion.value?.cancel()
                 optical=true
                 val width=size.width

@@ -21,7 +21,7 @@ internal class DockTouch(private val x:Float,private val y:Float,private val slo
     private enum class Phase { Waiting, Holding, Dragging, Ended }
     private var phase = Phase.Waiting
     val waiting get() = phase == Phase.Waiting
-    val enhanced get() = phase == Phase.Holding || phase == Phase.Dragging
+    val lensActive get() = phase == Phase.Holding || phase == Phase.Dragging
     val dragging get() = phase == Phase.Dragging
 
     fun hold() { if (waiting) phase=Phase.Holding }

@@ -96,41 +96,59 @@ class GalleryParityTest {
         }
     }
 
-    @Test fun dockDoesNotBoostRefractionAtRestOrOnTap() {
+    @Test fun selectedSegmentHasNoLensAtRestOrOnTap() {
         val tap=DockTouch(20f,15f,8f)
-        assertFalse(tap.enhanced)
+        assertFalse(tap.lensActive)
         tap.move(23f,13f)
         assertTrue(tap.waiting)
-        assertFalse(tap.enhanced)
+        assertFalse(tap.lensActive)
         assertEquals(0,tap.end(1f,0,false))
         tap.hold()
-        assertFalse(tap.enhanced)
+        assertFalse(tap.lensActive)
         val vertical=DockTouch(20f,15f,8f)
         vertical.move(24f,30f)
         vertical.hold()
-        assertFalse(vertical.enhanced)
+        assertFalse(vertical.lensActive)
     }
 
     @Test fun holdPreviewsWithoutCommitAndDragReleasesImmediately() {
         for (current in 0..2) for (target in 0..2) {
             val held=DockTouch(10f,8f,8f)
             held.hold()
-            assertTrue(held.enhanced)
+            assertTrue(held.lensActive)
             held.move(14f,10f)
             assertFalse(held.dragging)
             assertEquals(current,held.end(target.toFloat(),current,false))
-            assertFalse(held.enhanced)
+            assertFalse(held.lensActive)
             for (afterHold in listOf(true,false)) for (cancel in listOf(false,true)) {
                 val drag=DockTouch(12f,12f,8f)
                 if (afterHold) drag.hold()
                 drag.move(48f,10f)
-                assertTrue(drag.enhanced && drag.dragging)
+                assertTrue(drag.lensActive && drag.dragging)
                 val result=drag.end(target.toFloat(),current,cancel)
                 assertEquals(if (cancel) current else target,result)
-                assertFalse(drag.enhanced)
+                assertFalse(drag.lensActive)
                 drag.hold()
                 drag.move(11f,12f)
-                assertFalse(drag.enhanced)
+                assertFalse(drag.lensActive)
+            }
+        }
+    }
+
+    @Test fun bothRowsDropTheLensBeforeRealigningOnReleaseOrCancel() {
+        for (width in listOf(184,248)) for (rtl in listOf(false,true)) {
+            val x = width * .61f
+            for (cancel in listOf(false,true)) {
+                val drag = DockTouch(0f,10f,8f)
+                drag.move(x,10f)
+                assertTrue(drag.lensActive)
+                val position = dockPosition(x,width,rtl)
+                val target = drag.end(position,0,cancel)
+                assertFalse(drag.lensActive)
+                assertEquals(if (cancel) 0 else 1,target)
+                assertTrue(dockSettle(position,target,false).duration > 0)
+                drag.move(width.toFloat(),10f)
+                assertFalse(drag.lensActive)
             }
         }
     }
