@@ -1,14 +1,17 @@
-# 使用原证书自动签名
+# Android 正式签名
 
-4.1.5 从 android-4.1.5 分支验证功能。正式发布只从受保护的 android-release 分支发起。关闭自动签名时不会发布 APK。
+4.1.5 起使用新证书。4.1.4 及之前使用旧证书的安装无法直接覆盖。请先备份并确认能恢复重要数据，卸载旧版后再安装。后续版本沿用同一密钥。
 
-## 一次性设置
+## 首次配置
 
-1. 在仓库 Settings → Rules 中保护正式源码分支 android-release，限制推送、禁止强推，并要求审核工作流改动。保护规则生效后 github.ref_protected 必须为 true。
-2. 在 Settings → Environments 创建 android-release，Deployment branches 只允许上述指定分支。限制可以修改工作流或规则的账号。可开启人工审批，此时签名前会等待批准。
-3. 在原密钥设备上核对证书 SHA-256 为 3348305d0e39090b7f70ecb928abf0a2c822cb4c9d84970154a799142d25ea73。仅在该环境的 Environment secrets 中录入 LUCIDA_STORE_B64（原密钥库的单行 Base64）、LUCIDA_KEY_ALIAS、LUCIDA_STORE_PASS、LUCIDA_KEY_PASS。Base64 与私钥同样敏感。禁止发给 AI、粘贴到命令行参数、仓库文件或日志。
-4. 确认受保护分支与环境限制后，在 Settings → Secrets and variables → Actions → Variables 添加仓库变量 LUCIDA_AUTO_SIGN，值为 enabled。重新运行完整工作流。不要将开关建为环境变量，作业选择发生在加载环境之前。
+请在仓库所有者长期保管的个人电脑使用 Python 3.9+、JDK 21 和新版 GitHub CLI。用管理员身份登录 gh。请勿在公共终端、AI 云工作区或 Actions 运行首次配置，不向他人提供密码或密钥。
 
-## 发布与恢复
+1. 确认仓库变量 LUCIDA_AUTO_SIGN 为 enabled，android-release 分支受保护，同名环境仅允许该分支。只向可信人员开放工作流修改权限。
+2. 从正式分支根目录运行 `python3 tools/setup_release_key.py`（Windows 可用 `py -3 tools/setup_release_key.py`）。用密码管理器生成长随机密码。工具仅在首次配置且没有已有签名时创建个人目录下的 .lucida-signing/android-release.p12。
+3. 将加密的 p12 复制到独立的安全位置，密码另存密码管理器。确认两个备份均可用后输入 BACKED-UP。故障重试用同一电脑与原密码。
+4. 工具将公开指纹写入仓库变量 LUCIDA_CERT_SHA256，通过 gh 加密配置环境 Secrets LUCIDA_STORE_B64、LUCIDA_STORE_PASS、LUCIDA_KEY_ALIAS、LUCIDA_KEY_PASS。禁止将任何私钥或密码写进 Git、聊天或日志。GitHub Secrets 不能下载恢复。
+5. 在 Actions 中重新运行 android-release 最新提交的全部作业。签名和发布各核对一次证书指纹。对照个人备份的公开指纹检查运行摘要。后续发布无需再次生成密钥。
 
-每个版本更新测试分支和版本号。保留受保护的正式发布分支与环境限制。只有测试成功的同一次运行才能自动签名。签名作业不检出工程，密钥仅在签名步骤临时落盘。独立发布作业重新核验证书、包名和版本，并回读所有发布资产。出现异常先移除开关，检查签名证书和构建来源。禁止改用调试证书或覆盖已有正式标签。
+## 恢复
+
+在可信电脑将备份恢复到同一路径，运行同一工具。指纹不符时停止并核对备份。若丢失备份，勿删除 GitHub 环境密钥或修改指纹。历史离线签名工具仅对应旧证书，本流程不调用。
