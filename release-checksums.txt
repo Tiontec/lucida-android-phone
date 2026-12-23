@@ -1,0 +1,3 @@
+77c84f39a21c0ee9fff838b3c3d3a5335d38bf3215cc8c5c39ba32f5e91e9306  Lucida-Android-v4.1.5-release.apk
+17f513200bbcf4b743005c8e901c3ffbed8225d0305e2446fe28a7469f8fbc7a  Lucida-Android-v4.1.5-source.zip
+a508715e233e09ed304fad6ccc67bc672e165f80076e65984205c3d678eeae46  Lucida-Android-v4.1.5-CHANGES.md

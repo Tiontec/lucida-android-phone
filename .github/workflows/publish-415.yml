@@ -1,0 +1,58 @@
+name: 发布已在云端签名的 Android 4.1.5
+on:
+  push:
+    branches: [publish/android-4.1.5]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'Tiontec/lucida-android-phone'
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: Tiontec/lucida-android-phone
+      SHA: b999a91877dff2062d6366e0d63713a455f8b9d6
+      APK: Lucida-Android-v4.1.5-release.apk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y bsdiff
+      - name: 核对正式分支及原始构建
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api repos/$GH_REPO/actions/runs/51332125433 | jq -e --arg sha "$SHA" '.head_sha==$sha and .head_branch=="android-release" and .conclusion=="success"'
+          gh run download 51332125433 -R "$GH_REPO" -n Lucida-Android-v4.1.5-signing-input -D input
+          gh run download 51332125433 -R "$GH_REPO" -n Lucida-Android-v4.1.5-source-and-notes -D dist
+      - name: 按云端签名包的字节差异还原并独立验签
+        run: |
+          set -euo pipefail
+          echo 'e17e667e53c64498a4a72b1d9b33d6739a72729b02812bc6c2fdfbe107dcc96c  input/candidate.apk' | sha256sum -c -
+          bspatch input/candidate.apk "dist/$APK" release-4.1.5.patchbin
+          cp release-checksums.txt dist/SHA256SUMS.txt
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          test "$(unzip -z *.zip | tail -1)" = "$SHA"
+          unzip -p *.zip CHANGES.md | cmp - Lucida-Android-v4.1.5-CHANGES.md
+          sdk=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$sdk" verify --verbose --print-certs "$APK" | tee ../signed.txt
+          grep -Fx 'Number of signers: 1' ../signed.txt
+          grep -Eq '^(V2 Signer:|Signer #1) certificate SHA-256 digest: b80a405ac1ae2722ab3dc4cbab4d4ef3c166d0a579711baea858da024e9c9522$' ../signed.txt
+          "$(dirname "$sdk")/aapt" dump badging "$APK" > ../badge
+          grep -F "package: name='com.tiontec.lucida.camera' versionCode='40105' versionName='4.1.5'" ../badge
+          ! grep -q application-debuggable ../badge || exit 1
+      - name: 正式发布并下载复查
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd dist
+          test "$(gh api repos/$GH_REPO/branches/android-release --jq .commit.sha)" = "$SHA"
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v4.1.4
+          gh release create v4.1.5 --target "$SHA" --latest --title '澄影相机 Android 4.1.5' --notes-file Lucida-Android-v4.1.5-CHANGES.md "$APK" *.zip *.md SHA256SUMS.txt
+          gh release download v4.1.5 -D verify
+          cd verify
+          cmp SHA256SUMS.txt ../SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
