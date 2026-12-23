@@ -4,10 +4,38 @@ import com.littlekenzy.lumencam.domain.model.DeviceTier
 import com.littlekenzy.lumencam.domain.model.QualityProfile
 import com.littlekenzy.lumencam.rendering.GlassRegion
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GlassBatchesTest {
+    @Test fun dragUsesLatestGeometryAndClearIsNeverLost() {
+        val frames = GlassFrames()
+        val first = glassBatchesFor(listOf(GlassRegion(20f, 70f, 44f, 44f, 22f)), 1f)
+        val moved = glassBatchesFor(listOf(GlassRegion(20f, 23f, 44f, 44f, 22f, clipTop = 30f)), 1f)
+        assertTrue(frames.submit(first))
+        assertFalse(frames.submit(moved))
+        assertTrue(frames.needsRefresh())
+        assertSame(moved, frames.latest)
+        assertEquals(30, frames.latest.single().top)
+        // Dismiss while the previous frame is being composed.
+        assertTrue(frames.submit(emptyList()))
+        frames.displayed = moved
+        assertTrue(frames.needsRefresh())
+        assertTrue(frames.latest.isEmpty())
+    }
+
+    @Test fun aSensorFrameAlreadyShowingTheLayoutCancelsTheExtraSwap() {
+        val frames = GlassFrames()
+        val panel = glassBatchesFor(listOf(GlassRegion(0f, 0f, 300f, 400f, 32f)), 1f)
+        assertTrue(frames.submit(panel))
+        frames.displayed = frames.latest
+        assertFalse(frames.needsRefresh())
+        assertTrue(frames.submit(emptyList()))
+        assertTrue(frames.needsRefresh())
+    }
+
     @Test fun independentStylesSplitBatches() {
         val box = GlassRegion(0f,0f,30f,30f,12f)
         val custom = box.copy(tune=com.littlekenzy.lumencam.domain.model.GlassTune())

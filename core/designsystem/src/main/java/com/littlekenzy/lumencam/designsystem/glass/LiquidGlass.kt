@@ -373,6 +373,7 @@ fun Modifier.liquidGlass(
     pressLight: Boolean = overGpuGlass,
     glassKey: Any? = null,
     layerOffset: Int = 0,
+    refractBackdrop: Boolean = true,
 ): Modifier = composed {
     val registry = if (overGpuGlass) LocalGlassRegistry.current else null
     val photo = if (registry == null && Build.VERSION.SDK_INT >= 33) LocalPhotoLayer.current else null
@@ -450,7 +451,7 @@ fun Modifier.liquidGlass(
     val elevated = if(tune!=null && !gpu && tune[Dial.SHADOW]>0)
         tracked.graphicsLayer { shadowElevation=4.dp.toPx()*tune.ratio(Dial.SHADOW); this.shape=shape; clip=false } else tracked
     val clipped = elevated.clip(shape)
-    val surface = if (Build.VERSION.SDK_INT >= 33 && photo != null) clipped.refractPhoto(photo, shape) else clipped
+    val surface = if (refractBackdrop && Build.VERSION.SDK_INT >= 33 && photo != null) clipped.refractPhoto(photo, shape) else clipped
     val base = surface
         .drawBehind {
             val outline = shape.createOutline(size, layoutDirection, this)

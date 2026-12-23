@@ -70,6 +70,8 @@ data class ProcessOptions(
     val location: GeoLocation? = null,
     val captureMark: Int = 0,
     val markOpacity: Int = 85,
+    val markScale:Int=100, val markBrand:Int=0, val markRight:Boolean=false,
+    val nightBalance:Boolean=false,
 )
 
 /**

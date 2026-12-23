@@ -40,6 +40,7 @@ internal data class LibraryFilter(
     }
 }
 
+private val captureFolders = setOf("液态相机","澄影","Lucida")
 private val capturedName = Regex("""^LUMEN_(?:VID_)?[0-9]{8}_[0-9]{6}_[0-9]{3}(?:_MP)?(?: [(][0-9]+[)])?[.][a-z0-9]+$""",RegexOption.IGNORE_CASE)
 
 private const val WEEK = 604800000L
@@ -48,7 +49,7 @@ private fun MediaItem.belongs(group: String, now: Long): Boolean = when (group) 
     "个人收藏" -> favorite
     "最近 7 天" -> dateTakenMs in (now-WEEK)..now
     "澄影相册" -> inAppAlbum
-    "由澄影拍摄" -> inAppAlbum && capturedName.matches(displayName)
+    "由澄影拍摄" -> (ownedByCamera || inAppAlbum || albumName in captureFolders) && capturedName.matches(displayName)
     "视频" -> type == MediaType.VIDEO
     "实况照片" -> isLive
     "照片" -> type == MediaType.PHOTO && !isLive
@@ -61,10 +62,10 @@ private fun MediaItem.belongs(group: String, now: Long): Boolean = when (group) 
 
 private val categories = listOf("个人收藏","最近 7 天","澄影相册","视频","实况照片","照片","RAW","全景照片","截屏","日期未知")
 
-internal class GalleryIndex(val all: List<MediaItem>, private val now: Long = System.currentTimeMillis()) {
+internal class GalleryIndex(val all: List<MediaItem>, private val now: Long = System.currentTimeMillis(), private val cards: Map<String,*> = emptyMap<String,String>()) {
     private val dates = HashMap<Long,Int>(all.size)
     val groups: List<CollectionGroup>
-    val timeline: Timeline
+    val timeline: Timeline by lazy { makeTimeline(all) }
 
     init {
         val calendar = Calendar.getInstance()
@@ -78,10 +79,15 @@ internal class GalleryIndex(val all: List<MediaItem>, private val now: Long = Sy
                     (calendar.get(Calendar.MONTH)+1)*100 + calendar.get(Calendar.DAY_OF_MONTH)
             }
             categories.forEachIndexed { i, name ->
-                if (item.belongs(name,now)) {
+                if (item.belongs(name,now) || cards[item.displayName] == "c:$name") {
                     counts[i]++
                     if (covers[i] == null) covers[i] = item
                 }
+            }
+            val extra = (cards[item.displayName] as? String)?.takeIf { it.startsWith("f:") }?.drop(2)
+            if (extra != null && extra != item.albumName) {
+                val old = buckets[extra]
+                buckets[extra] = (old?.first ?: item) to ((old?.second ?: 0) + 1)
             }
             if (item.albumName.isNotBlank()) {
                 val old = buckets[item.albumName]
@@ -91,7 +97,6 @@ internal class GalleryIndex(val all: List<MediaItem>, private val now: Long = Sy
         groups = categories.mapIndexedNotNull { i, name ->
             covers[i]?.let { CollectionGroup(name,it,counts[i],false) }
         } + buckets.map { (name,b) -> CollectionGroup(name,b.first,b.second,true) }
-        timeline = makeTimeline(all)
     }
 
     fun makeTimeline(items: List<MediaItem>): Timeline {
@@ -118,8 +123,8 @@ internal class GalleryIndex(val all: List<MediaItem>, private val now: Long = Sy
         val divisor = when(f.precision) { 0 -> 10000; 1 -> 100; else -> 1 }
         return all.filter { item ->
             val stamp = dates[item.id] ?: 0
-            (f.folder.isEmpty() || f.folder == item.albumName) &&
-                (f.category.isEmpty() || item.belongs(f.category,now)) &&
+            (f.folder.isEmpty() || f.folder == item.albumName || cards[item.displayName] == "f:${f.folder}") &&
+                (f.category.isEmpty() || item.belongs(f.category,now) || cards[item.displayName] == "c:${f.category}") &&
                 (f.date == 0 || f.date/divisor == stamp/divisor) &&
                 (f.query.isBlank() || item.displayName.contains(f.query,true) ||
                     item.albumName.contains(f.query,true) || names.any { item.belongs(it,now) } ||

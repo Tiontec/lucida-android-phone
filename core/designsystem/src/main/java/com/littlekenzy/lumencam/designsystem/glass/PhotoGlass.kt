@@ -45,9 +45,10 @@ fun PhotoGlassHost(
     enabled: Boolean,
     background: Color,
     photos: @Composable (Modifier) -> Unit,
+    recordForDock: Boolean = false,
     controls: @Composable () -> Unit,
 ) {
-    val source = if (enabled && Build.VERSION.SDK_INT >= 33) {
+    val source = if (enabled && (recordForDock || Build.VERSION.SDK_INT >= 33)) {
         val layer = rememberGraphicsLayer()
         remember(layer) { PhotoLayer(layer) }
     } else null

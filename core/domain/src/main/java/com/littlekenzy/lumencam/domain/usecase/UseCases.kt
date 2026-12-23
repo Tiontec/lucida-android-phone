@@ -16,7 +16,6 @@ import com.littlekenzy.lumencam.domain.model.MediaType
 import com.littlekenzy.lumencam.domain.model.PhotoRequest
 import com.littlekenzy.lumencam.domain.model.QualityProfile
 import com.littlekenzy.lumencam.domain.model.SavedMedia
-import com.littlekenzy.lumencam.domain.model.ToneCurve
 import com.littlekenzy.lumencam.domain.repository.ImageProcessor
 import com.littlekenzy.lumencam.domain.repository.LocationRepository
 import com.littlekenzy.lumencam.domain.repository.MediaRepository
@@ -143,7 +142,7 @@ class CapturePhotoUseCase(
         val geo = if (settings.geotag) location.currentLocation() else null
         val nightBoost = mode == CaptureMode.NIGHT && !nightExtensionActive
         val mirror = photo.facing == LensFacing.FRONT && settings.mirrorFrontPhotos
-        var effectiveLook = if (nightBoost && look.curve.isIdentity) look.copy(curve = ToneCurve.NIGHT_LIFT) else look
+        var effectiveLook = look
         if (effectiveLook.portrait.enabled) {
             // The portrait focus point was picked on the display-upright viewfinder; the
             // saved JPEG is upright relative to the *world*, so rotate the point with it.
@@ -158,7 +157,7 @@ class CapturePhotoUseCase(
         val needsCrop = processor.needsAspectCrop(photo.jpegFile, settings.aspectRatio)
         val needsDigitalZoom = extraDigitalZoom > 1.001f
         val finalJpeg: File
-        if (settings.captureMark != 0 || !effectiveLook.isIdentity || hasCustom3DLut || mirror || needsCrop || needsDigitalZoom) {
+        if (nightBoost || settings.captureMark != 0 || !effectiveLook.isIdentity || hasCustom3DLut || mirror || needsCrop || needsDigitalZoom) {
             finalJpeg = File(cacheDir(), "$baseName.jpg")
             processor.process(
                 input = photo.jpegFile,
@@ -171,6 +170,7 @@ class CapturePhotoUseCase(
                     digitalZoomCrop = extraDigitalZoom.coerceAtLeast(1f),
                     minOutputLongEdge = if (needsDigitalZoom) 2048 else 0,
                     mirror = mirror,
+                    nightBalance = nightBoost && look.curve.isIdentity,
                     captureMark = settings.captureMark, markOpacity = settings.markOpacity,
                     location = geo,
                 ),

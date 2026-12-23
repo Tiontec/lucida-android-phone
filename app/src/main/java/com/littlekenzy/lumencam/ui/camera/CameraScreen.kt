@@ -779,8 +779,8 @@ private fun BottomControls(
                     )
                     val quickStops = remember(minZoom, maxZoom) {
                         buildList {
-                            if (minZoom < 0.85f) add(minZoom)
-                            listOf(1f, 2f, 5f, 10f, 30f, 50f, 100f).forEach { stop ->
+                            if (minZoom < 1f) add(minZoom)
+                            listOf(1f, 2f, 3f, 5f, 10f, 30f, 50f, 100f).forEach { stop ->
                                 if (stop in minZoom..maxZoom) add(stop)
                             }
                             if (lastOrNull()?.let { abs(it - maxZoom) > 0.5f } == true) add(maxZoom)
@@ -790,6 +790,12 @@ private fun BottomControls(
                         Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        state.profile?.lenses.orEmpty().filter { it.facing == state.lens?.facing }.forEach { lens ->
+                            if ((!state.isRecording || lens.cameraId == state.lens?.cameraId) &&
+                                (lens.cameraId != state.lens?.cameraId || quickStops.none { abs(it-lens.zoomRatio)<.01f })) {
+                                GlassChip(text="镜头 ${lens.label}×",selected=false,onClick={ vm.onLensSelected(lens) },overGpuGlass=true)
+                            }
+                        }
                         quickStops.forEach { stop ->
                             val isNear = abs((state.zoomSelection ?: state.zoom) - stop) / stop.coerceAtLeast(1f) < 0.08f
                             GlassChip(

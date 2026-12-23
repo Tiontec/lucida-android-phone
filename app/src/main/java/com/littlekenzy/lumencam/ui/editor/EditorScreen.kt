@@ -235,6 +235,28 @@ fun EditorScreen(
                             LabeledSlider("锐化", a.sharpen, { vm.setAdjustments(a.copy(sharpen = it)) }, "${(a.sharpen * 100).roundToInt()}", range = 0f..1f, onReset = { vm.setAdjustments(a.copy(sharpen = 0f)) })
                         }
                     }
+                    EditorTab.MARK -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        val mark = state.stamp
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            listOf("无水印","液态玻璃药丸","简洁文字").forEachIndexed { index, label ->
+                                GlassChip(label,mark.style==index,{vm.setStamp(mark.copy(style=index))},overGpuGlass=false)
+                            }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            listOf("澄影","Apple","Leica").forEachIndexed { index,label ->
+                                GlassChip(label,mark.brand==index && mark.style!=0,{ vm.setStamp(mark.copy(brand=index,style=mark.style.coerceAtLeast(1))) },overGpuGlass=false)
+                            }
+                            GlassChip(if(mark.right) "右下" else "左下",mark.right,{ vm.setStamp(mark.copy(right=!mark.right)) },overGpuGlass=false)
+                        }
+                        LabeledSlider("大小",mark.size.toFloat(),{vm.setStamp(mark.copy(size=it.roundToInt()))},"${mark.size}%",range=55f..145f)
+                        LabeledSlider("透明度",mark.opacity.toFloat(),{vm.setStamp(mark.copy(opacity=it.roundToInt()))},"${mark.opacity}%",range=30f..100f)
+                        Text("拍摄时自动添加澄影水印",color=Color.White)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            listOf("关闭","药丸","文字").forEachIndexed { index,label ->
+                                GlassChip(label,state.cameraMark==index,{vm.cameraMark(index)},overGpuGlass=false)
+                            }
+                        }
+                    }
                     EditorTab.CURVE -> Box(Modifier.verticalScroll(rememberScrollState())) {
                         ToneCurveEditor(state.look.curve, vm::setCurve, overGpuGlass = false)
                     }

@@ -1,8 +1,31 @@
 package com.littlekenzy.lumencam.rendering.pipeline
 
 import com.littlekenzy.lumencam.rendering.GlassRegion
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
 import kotlin.math.floor
+
+/**
+ * UI publishes immutable layouts. A busy renderer needs only the latest one,
+ * including an empty layout when the panel disappears. The camera and the
+ * queued preview refresh share a single GL thread.
+ */
+internal class GlassFrames {
+    private val pending = AtomicBoolean(false)
+    @Volatile var latest = emptyList<GlassBatch>()
+        private set
+    var displayed = latest
+
+    fun submit(layout: List<GlassBatch>): Boolean {
+        latest = layout
+        return pending.compareAndSet(false, true)
+    }
+
+    fun needsRefresh(): Boolean {
+        pending.set(false)
+        return latest !== displayed
+    }
+}
 
 /** Matches composite.frag. There is no limit on the number of batches. */
 internal const val GLASS_BATCH_SIZE = 10

@@ -138,6 +138,7 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
         val path = if (scoped) MediaStore.MediaColumns.RELATIVE_PATH else MediaStore.MediaColumns.DATA
         projection += path
         if (scoped) projection += MediaStore.MediaColumns.VOLUME_NAME
+        if (scoped) projection += MediaStore.MediaColumns.OWNER_PACKAGE_NAME
         if (Build.VERSION.SDK_INT >= 30) projection += MediaStore.MediaColumns.IS_FAVORITE
         val selection = if (!appOnly) null else if (scoped) "$path = ?" else "$path LIKE ?"
         val args = if (!appOnly) null else arrayOf(if (scoped) RELATIVE_PATH else "%/$RELATIVE_PATH%")
@@ -153,6 +154,7 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
             val durCol = if (type == MediaType.VIDEO) c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION) else -1
             val pathCol = c.getColumnIndexOrThrow(path)
             val volumeCol = if (scoped) c.getColumnIndexOrThrow(MediaStore.MediaColumns.VOLUME_NAME) else -1
+            val ownerCol = if (scoped) c.getColumnIndex(MediaStore.MediaColumns.OWNER_PACKAGE_NAME) else -1
             val starCol = if (Build.VERSION.SDK_INT >= 30) c.getColumnIndex(MediaStore.MediaColumns.IS_FAVORITE) else -1
             while (c.moveToNext()) {
                 val folder = c.getString(pathCol).orEmpty()
@@ -175,6 +177,7 @@ class MediaStoreRepository(private val context: Context) : MediaRepository {
                     sizeBytes = c.getLong(sizeCol),
                     albumName = (if (scoped) folder.trimEnd('/') else folder.substringBeforeLast('/', "")).substringAfterLast('/'),
                     inAppAlbum = local,
+                    ownedByCamera = ownerCol >= 0 && c.getString(ownerCol) == context.packageName,
                     favorite = starCol >= 0 && c.getInt(starCol) != 0,
                     isMotionPhoto = !local && type == MediaType.PHOTO && c.getString(nameCol).orEmpty().startsWith("MVIMG_", true),
                     isRaw = (c.getString(mimeCol) ?: "").contains("dng", true),

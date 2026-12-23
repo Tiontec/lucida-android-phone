@@ -14,6 +14,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
@@ -47,8 +50,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -79,6 +84,15 @@ import com.littlekenzy.lumencam.domain.model.CaptureMode
 private val CardMotion = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 private const val CARD_IN_MS = 520
 private const val CARD_OUT_MS = 520
+private val cardCorner = 32.dp
+
+/** Include the glass padding and gaps in hit testing, but leave the outside
+ * corners to the dismiss layer. Observe only, so buttons and nested scrolling
+ * keep the entire gesture without an extra accessibility click action. */
+internal fun Modifier.cameraCardHitArea() =
+    clip(RoundedCornerShape(cardCorner)).pointerInput(Unit) {
+        awaitEachGesture { awaitFirstDown(requireUnconsumed = false) }
+    }
 
 @Composable
 fun CameraCardLayer(
@@ -163,9 +177,10 @@ private fun CameraCardContent(
         modifier = Modifier
             .padding(horizontal = 12.dp)
             .padding(bottom = bottomInset + 8.dp)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .cameraCardHitArea(),
         glassKey = "camera-card",
-        cornerRadius = 32.dp,
+        cornerRadius = cardCorner,
         overGpuGlass = true,
         contentPadding = PaddingValues(12.dp),
     ) {

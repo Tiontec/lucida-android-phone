@@ -2,6 +2,16 @@ package com.littlekenzy.lumencam.ui.gallery
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -11,6 +21,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.toSize
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import com.littlekenzy.lumencam.designsystem.glass.albumDockGlass
+import com.littlekenzy.lumencam.designsystem.glass.rememberReduceMotion
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -23,7 +46,6 @@ import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
-import com.littlekenzy.lumencam.designsystem.glass.liquidGlass
 import com.littlekenzy.lumencam.designsystem.theme.ChengyingUi
 import com.littlekenzy.lumencam.domain.model.MediaItem
 
@@ -50,11 +72,10 @@ internal fun AlbumDock(tab: Int, period: Int, onTab: (Int)->Unit, onPeriod: (Int
     BoxWithConstraints(modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
         val wide = maxWidth >= 520.dp
         val levels: @Composable () -> Unit = {
-            if (tab == 0) Row(Modifier.width(192.dp).height(44.dp).liquidGlass(pill)
-                .background(shade,pill).padding(4.dp)) {
+            if (tab == 0) DockStrip(period,onPeriod,Modifier.width(192.dp).height(44.dp),4.dp) {
                 listOf("年","月","全部").forEachIndexed { i,label ->
                     Box(Modifier.weight(1f).fillMaxHeight().clip(pill)
-                        .background(if (period == i) Color.White.copy(.24f) else Color.Transparent)
+
                         .semantics { selected = period == i }
                         .clickable { onPeriod(i) },contentAlignment=Alignment.Center) {
                         Text(label,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
@@ -63,13 +84,12 @@ internal fun AlbumDock(tab: Int, period: Int, onTab: (Int)->Unit, onPeriod: (Int
             }
         }
         val tabs: @Composable () -> Unit = {
-            Row(Modifier.width(258.dp).height(64.dp).liquidGlass(pill)
-                .background(shade,pill).padding(5.dp)) {
+            DockStrip(tab,onTab,Modifier.width(258.dp).height(64.dp),5.dp) {
                 val icons = listOf(Icons.Rounded.PhotoLibrary,Icons.Rounded.Collections,Icons.Rounded.Search)
                 listOf("图库","精选集","搜索").forEachIndexed { i,label ->
                     val color = if (tab == i) ChengyingUi.Accent else Color.White
                     Column(Modifier.weight(1f).fillMaxHeight().clip(pill)
-                        .background(if (tab == i) light else Color.Transparent)
+
                         .semantics { selected = tab == i }
                         .clickable { onTab(i) },
                         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
@@ -80,7 +100,8 @@ internal fun AlbumDock(tab: Int, period: Int, onTab: (Int)->Unit, onPeriod: (Int
             }
         }
         if (wide) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            levels(); tabs()
+            if (tab==0) levels() else Spacer(Modifier.width(192.dp))
+            tabs()
         } else Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) {
             levels(); tabs()
         }
@@ -165,13 +186,13 @@ internal fun PeriodCards(
 
 @Composable
 internal fun AlbumCollections(data: GalleryState, search: Boolean, list: LazyListState,
-                              padding: PaddingValues, apply: (LibraryFilter)->Unit) {
+                              padding: PaddingValues, apply: (LibraryFilter,Rect?)->Unit) {
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val keyboard = androidx.compose.ui.platform.LocalFocusManager.current
     fun find() {
         if (query.isNotBlank()) {
             keyboard.clearFocus()
-            apply(LibraryFilter(query=query.trim()))
+            apply(LibraryFilter(query=query.trim()),null)
         }
     }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp),state=list,contentPadding=padding,
@@ -193,9 +214,10 @@ internal fun AlbumCollections(data: GalleryState, search: Boolean, list: LazyLis
             item {
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     items(groups,key={it.name}) { g ->
-                        Box(Modifier.size(134.dp,158.dp).clip(RoundedCornerShape(21.dp))
+                        val cover = remember { CardLocation() }
+                        Box(Modifier.size(134.dp,158.dp).onGloballyPositioned { cover.coords=it }.clip(RoundedCornerShape(21.dp))
                             .background(light).clickable {
-                                apply(if (g.folder) LibraryFilter(folder=g.name) else LibraryFilter(category=g.name))
+                                apply(if (g.folder) LibraryFilter(folder=g.name) else LibraryFilter(category=g.name),cover.rect())
                             }) {
                             AlbumThumbnail(g.cover,158.dp,Modifier.fillMaxSize())
                             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(.86f)))))
@@ -215,8 +237,9 @@ internal fun AlbumCollections(data: GalleryState, search: Boolean, list: LazyLis
         items(types.drop(4).chunked(2)) { pair ->
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 pair.forEach { g ->
-                    Row(Modifier.weight(1f).clip(pill).background(Color.White.copy(.10f))
-                        .clickable { apply(LibraryFilter(category=g.name)) }.padding(12.dp),
+                    val cover = remember { CardLocation() }
+                    Row(Modifier.weight(1f).onGloballyPositioned { cover.coords=it }.clip(pill).background(Color.White.copy(.10f))
+                        .clickable { apply(LibraryFilter(category=g.name),cover.rect()) }.padding(12.dp),
                         horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
                         Text(g.name,Modifier.weight(1f),color=Color.White,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                         Text(g.size.toString(),color=Color.LightGray,fontSize=12.sp)
@@ -226,4 +249,107 @@ internal fun AlbumCollections(data: GalleryState, search: Boolean, list: LazyLis
             }
         }
     }
+}
+
+internal class CardLocation {
+    var coords:LayoutCoordinates? = null
+    fun rect():Rect? = coords?.takeIf { it.isAttached }?.let { Rect(it.positionInRoot(),it.size.toSize()) }
+}
+
+@Composable
+private fun DockStrip(selected: Int, choose: (Int)->Unit, modifier: Modifier, inset:Dp,
+                      content: @Composable RowScope.()->Unit) {
+    val latest by rememberUpdatedState(choose)
+    val current by rememberUpdatedState(selected)
+    val reduce = rememberReduceMotion()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val scope = rememberCoroutineScope()
+    var position by remember { mutableFloatStateOf(selected.toFloat()) }
+    val focused = LocalWindowInfo.current.isWindowFocused
+    var optical by remember { mutableStateOf(false) }
+    val motion = remember { mutableStateOf<Job?>(null) }
+
+    // One displayed position for taps, drags, cancellation and programmatic
+    // changes. Never reveal a second animation still sitting at the old tab.
+    fun settle(target:Int) {
+        motion.value?.cancel()
+        val plan = dockSettle(position,target,reduce)
+        if (plan.duration==0) position=target.toFloat()
+        else motion.value=scope.launch {
+            animate(plan.from,plan.to.toFloat(),animationSpec=tween(plan.duration,easing=LinearOutSlowInEasing)) { value,_ ->
+                position=value
+            }
+        }
+    }
+    LaunchedEffect(selected,reduce) { if (!optical) settle(selected) }
+    Row(modifier.albumDockGlass(pill, inset, active = { focused && optical }) { position }
+        .background(Color.Black.copy(.28f),pill).padding(inset)
+        .drawBehind {
+            // Selection is always below the real text and icons, even during
+            // tap animations and the last few pixels of drag alignment.
+            val w=size.width/3f
+            val left=w*(if (rtl) 2f-position else position)
+            val offset=Offset(left,0f)
+            val bounds=Size(w,size.height)
+            val radius=CornerRadius(bounds.minDimension/2f)
+            drawRoundRect(Color.White.copy(.12f),offset,bounds,radius)
+            drawRoundRect(Color.White.copy(.36f),offset,bounds,radius,style=Stroke(.8.dp.toPx()))
+        }
+        .pointerInput(rtl,reduce,focused) {
+            if (!focused) return@pointerInput
+            val slop=viewConfiguration.touchSlop
+            val holdMillis=viewConfiguration.longPressTimeoutMillis
+            awaitEachGesture {
+                val down=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
+                if (down.isConsumed) return@awaitEachGesture
+                val touch=DockTouch(down.position.x,down.position.y,slop)
+                var finger=down.position
+                // Observe before the child clickable. Leave ordinary taps alone.
+                val early=withTimeoutOrNull(holdMillis) {
+                    while (touch.waiting) {
+                        val event=awaitPointerEvent(PointerEventPass.Initial)
+                        val c=event.changes.singleOrNull()
+                        if (c==null || c.id!=down.id || c.isConsumed || !c.pressed) {
+                            if (c==null) event.changes.forEach { it.consume() }
+                            return@withTimeoutOrNull true
+                        }
+                        finger=c.position
+                        touch.move(finger.x,finger.y)
+                        if (!touch.waiting) c.consume()
+                    }
+                    true
+                }
+                if (early==null) touch.hold()
+                if (!touch.lensActive) return@awaitEachGesture
+                motion.value?.cancel()
+                optical=true
+                val width=size.width
+                position=if (touch.dragging) dockPosition(finger.x,width,rtl)
+                    else (dockPosition(finger.x,width,rtl)+.5f).toInt().toFloat()
+                var cancelled=true
+                val margin=44.dp.toPx()
+                try {
+                    while (true) {
+                        val event=awaitPointerEvent(PointerEventPass.Initial)
+                        val c=event.changes.singleOrNull()
+                        if (c==null || c.id!=down.id || c.isConsumed) {
+                            event.changes.forEach { it.consume() }
+                            break
+                        }
+                        c.consume()
+                        if (!c.pressed) {
+                            cancelled=c.position.x !in -margin..(width+margin) ||
+                                c.position.y !in -margin..(size.height+margin)
+                            break
+                        }
+                        touch.move(c.position.x,c.position.y)
+                        if (touch.dragging) position=dockPosition(c.position.x,width,rtl)
+                    }
+                } finally {
+                    val target=touch.end(position,current,cancelled)
+                    optical=false
+                    if (target==current) settle(current) else latest(target)
+                }
+            }
+        },content=content)
 }

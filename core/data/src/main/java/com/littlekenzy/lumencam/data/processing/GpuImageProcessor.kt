@@ -40,22 +40,30 @@ class GpuImageProcessor(
         if (options.captureMark == 0) return source
         val out = if (source.isMutable) source else requireNotNull(source.copy(Bitmap.Config.ARGB_8888,true))
         val canvas = Canvas(out)
-        val h = minOf(out.width,out.height)*.079f
-        val x = h*.45f
-        val y = out.height-x-h
+        val h = minOf(out.width,out.height)*.079f*options.markScale.coerceIn(55,145)/100f
+        val x = if(options.markRight) out.width-h*5.95f else h*.45f
+        val y = out.height-h*1.45f
         val box = RectF(x,y,x+5.5f*h,y+h)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val alpha = options.markOpacity.coerceIn(30,100)*255/100
         if (options.captureMark == 1 && h >= 2) {
-            val patch = Bitmap.createBitmap(44,8,Bitmap.Config.ARGB_8888)
-            Canvas(patch).drawBitmap(out,Rect(x.toInt(),y.toInt(),box.right.toInt(),box.bottom.toInt()),Rect(0,0,44,8),paint)
+            val patch = Bitmap.createBitmap(132,24,Bitmap.Config.ARGB_8888)
+            Canvas(patch).drawBitmap(out,Rect(x.toInt(),y.toInt(),box.right.toInt(),box.bottom.toInt()),Rect(0,0,132,24),paint)
             canvas.save()
             canvas.clipPath(Path().apply { addRoundRect(box,h/2,h/2,Path.Direction.CW) })
             paint.alpha=alpha
-            canvas.drawBitmap(patch,null,box,paint)
+            // Refract only the capsule patch. Bend the rim more than the flat centre.
+            val mesh = FloatArray(25*9*2)
+            var k=0
+            for(row in 0..8) for(col in 0..24) {
+                val u=col/24f; val v=row/8f
+                mesh[k++]=x+box.width()*u+h*.09f*kotlin.math.sin(6.283185f*u)
+                mesh[k++]=y+h*(v+.065f*kotlin.math.sin(6.283185f*v))
+            }
+            canvas.drawBitmapMesh(patch,24,8,mesh,0,null,0,paint)
             canvas.restore()
             patch.recycle()
-            paint.shader=LinearGradient(x,y,x,y+h,0x88778590.toInt(),0xd0121622.toInt(),Shader.TileMode.CLAMP)
+            paint.shader=LinearGradient(x,y,x,y+h,intArrayOf(0x99ffffff.toInt(),0x50233543,0x90202530.toInt(),0x75dde6ee),floatArrayOf(0f,.19f,.88f,1f),Shader.TileMode.CLAMP)
             canvas.drawRoundRect(box,h/2,h/2,paint)
             paint.shader=null
             paint.style=Paint.Style.STROKE
@@ -71,17 +79,55 @@ class GpuImageProcessor(
         paint.color=Color.WHITE
         paint.alpha=alpha
         paint.setShadowLayer(h*.06f,0f,h*.025f,Color.BLACK)
-        canvas.drawText("澄影  /  LUCIDA",box.centerX(),box.centerY()-(paint.ascent()+paint.descent())/2,paint)
+        val label=when(options.markBrand) { 1 -> "Apple"; 2 -> "LEICA"; else -> "澄影  /  LUCIDA" }
+        if (options.markBrand==1) {
+            canvas.save()
+            canvas.translate(x+1.19f*h,y+.15f*h)
+            canvas.scale(h*.007f,h*.007f)
+            val shape=Path().apply {
+                moveTo(49f,26f); cubicTo(35f,19f,10f,21f,10f,51f)
+                cubicTo(10f,71f,28f,100f,38f,94f)
+                quadTo(49f,88f,61f,94f); cubicTo(73f,99f,84f,77f,88f,68f)
+                cubicTo(72f,62f,69f,44f,84f,33f); quadTo(71f,16f,49f,26f)
+                moveTo(49f,21f); quadTo(49f,5f,69f,1f); quadTo(68f,18f,49f,21f)
+            }
+            paint.clearShadowLayer()
+            canvas.drawPath(shape,paint)
+            canvas.restore()
+        } else if (options.markBrand==2) {
+            paint.color=Color.RED; paint.alpha=alpha
+            canvas.drawCircle(x+1.52f*h,box.centerY(),.36f*h,paint)
+            paint.color=Color.WHITE; paint.alpha=alpha
+            paint.typeface=Typeface.create("cursive",Typeface.BOLD_ITALIC); paint.textSize=h*.215f
+            canvas.drawText("Leica",x+1.52f*h,box.centerY()+h*.07f,paint)
+            paint.typeface=Typeface.DEFAULT_BOLD; paint.textSize=h*.42f
+        }
+        canvas.drawText(label,box.centerX()+(if(options.markBrand==0) 0f else h*.4f),box.centerY()-(paint.ascent()+paint.descent())/2,paint)
         return out
     }
 
     override suspend fun process(input: File, output: File, look: LookState, options: ProcessOptions) {
         val hasCustom3DLut = com.littlekenzy.lumencam.domain.model.ActiveLut3DRegistry.current
             ?.let { it.isValid && it.intensity > 0.001f } == true
-        val needsGpu = !look.isIdentity || hasCustom3DLut
+        val needsGpu = options.nightBalance || !look.isIdentity || hasCustom3DLut
         val maxEdge = if (needsGpu) minOf(options.maxLongEdge, gpu.queryMaxSize()) else options.maxLongEdge
         val bitmap = decodeUpright(input, maxEdge, options)
-        val processed = if (!needsGpu) bitmap else gpu.render(bitmap, look, heavyShaders())
+        val adjusted = if(options.nightBalance) {
+            val curve = withContext(Dispatchers.Default) {
+                val sw=32; val values=IntArray(sw*sw)
+                val small=Bitmap.createScaledBitmap(bitmap,sw,sw,true)
+                small.getPixels(values,0,sw,0,0,sw,sw)
+                if(small!==bitmap) small.recycle()
+                var sum=0; var bright=0
+                for(pixel in values) {
+                    val l=(54*Color.red(pixel)+183*Color.green(pixel)+19*Color.blue(pixel)) shr 8
+                    sum+=l; if(l>=208) bright++
+                }
+                com.littlekenzy.lumencam.domain.model.ToneCurve.balancedNight(sum/(255f*values.size),bright.toFloat()/values.size)
+            }
+            look.copy(curve=curve)
+        } else look
+        val processed = if (!needsGpu) bitmap else gpu.render(bitmap, adjusted, heavyShaders())
         if (processed !== bitmap) bitmap.recycle()
         withContext(Dispatchers.IO) {
             val ready = marked(processed,options)
@@ -96,10 +142,13 @@ class GpuImageProcessor(
         val bitmap = decodeUpright(input, maxEdge, options)
         val hasCustom3DLut = com.littlekenzy.lumencam.domain.model.ActiveLut3DRegistry.current
             ?.let { it.isValid && it.intensity > 0.001f } == true
-        if (look.isIdentity && !hasCustom3DLut) return bitmap
-        val out = gpu.render(bitmap, look, heavyShaders())
-        bitmap.recycle()
-        return out
+        val frame = if (look.isIdentity && !hasCustom3DLut) bitmap else gpu.render(bitmap,look,heavyShaders())
+        if(frame!==bitmap) bitmap.recycle()
+        return withContext(Dispatchers.Default) {
+            val ready=marked(frame,options)
+            if(ready!==frame) frame.recycle()
+            ready
+        }
     }
 
     override suspend fun stampExif(file: File, location: GeoLocation?) = withContext(Dispatchers.IO) {

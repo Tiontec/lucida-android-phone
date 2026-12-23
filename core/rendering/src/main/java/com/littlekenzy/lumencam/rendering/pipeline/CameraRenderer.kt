@@ -12,6 +12,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
+import com.littlekenzy.lumencam.domain.camera.Ace5Preview
 import com.littlekenzy.lumencam.domain.camera.PreviewInput
 import com.littlekenzy.lumencam.domain.camera.PreviewTarget
 import com.littlekenzy.lumencam.domain.model.ActiveLut3DRegistry
@@ -129,7 +130,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
     private var copyProgram = 0
     private lateinit var copyU: Uniforms
 
-    private class Input(val id: Long, val tex: Int, val st: SurfaceTexture, val surface: Surface, val w: Int, val h: Int)
+    private class Input(val id: Long, val tex: Int, val st: SurfaceTexture, val surface: Surface, val w: Int, val h: Int, val guardTextureBounds: Boolean)
 
     private val inputs = HashMap<Long, Input>()
     private var active: Input? = null
@@ -159,7 +160,10 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
     /** Optional override for scene FBO max long edge (e.g. 3840 in 4K video mode). */
     @Volatile private var maxSceneLongEdge = 0
     @Volatile private var previewRect: PreviewRect? = null
-    @Volatile private var glassBatches: List<GlassBatch> = emptyList()
+    private val glassFrames = GlassFrames()
+    // Retain only the reference to the last graded or portrait texture. The
+    // ping-pong swap changes the name of the current FBO after a sensor frame.
+    private var previewScene: GlFramebuffer? = null
     @Volatile private var glassTint = GlassTint.DARK
     @Volatile private var glassReflectivity = 0.45f
     /** 液态玻璃透明度（0..1）：作用在 GPU 玻璃 tint 的 amount（越高越通透）。 */
@@ -261,6 +265,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
                 }
             }
             window = null
+            previewScene = null
             latch.countDown()
         }
         latch.await(500, TimeUnit.MILLISECONDS)
@@ -305,8 +310,42 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
 
     fun setGlassRegions(regions: List<GlassRegion>) {
         // Build immutable upload buffers on layout changes, never once per camera frame.
-        glassBatches = glassBatchesFor(regions, displayDensity)
-        requestRender()
+        if (glassFrames.submit(glassBatchesFor(regions, displayDensity))) {
+            handler.post { refreshGlass() }
+        }
+    }
+
+    // A scrolling panel can move several times between sensor frames. Repaint
+    // from the clean scene so the old positions are erased immediately, without
+    // regrading the image, reblurring, updating the HUD or feeding encoder sinks.
+    private fun refreshGlass() {
+        if (!glassFrames.needsRefresh()) return
+        val core = egl ?: return
+        val target = window ?: return
+        val scene = previewScene ?: return
+        if (!hasFrame || cachedBackdropTex == 0 || windowW <= 0 || windowH <= 0) return
+        val rect = previewRect ?: PreviewRect(0f, 0f, windowW.toFloat(), windowH.toFloat())
+        if (rect.width <= 0f || rect.height <= 0f) return
+        try {
+            core.makeCurrent(target)
+            presentPreview(core, target, scene, cachedBackdropTex, rect, quality)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Glass refresh failed", t)
+        }
+    }
+
+    private fun presentPreview(
+        core: EglCore, target: EGLSurface, scene: GlFramebuffer, backdrop: Int,
+        rect: PreviewRect, q: QualityProfile,
+    ) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, windowW, windowH)
+        val layout = glassFrames.latest
+        composite(scene, backdrop, rect, q, layout)
+        if (core.swapBuffers(target)) {
+            previewScene = scene
+            glassFrames.displayed = layout
+        }
     }
 
     fun setGlassTint(tint: GlassTint) {
@@ -385,7 +424,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
 
     fun requestRender() {
         // When the camera stream is actively delivering 30/60 fps frames, the next camera frame
-        // will pick up any UI/glass/look changes within < 33 ms — avoid extra back-to-back
+        // will pick up look changes within < 33 ms — avoid extra back-to-back
         // eglSwapBuffers calls that stall onFrameAvailable and cause preview stutter.
         if (hasFrame && System.nanoTime() - lastCameraDrawNs < 45_000_000L) return
         if (!uiRenderPending.compareAndSet(false, true)) return
@@ -422,7 +461,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
 
     // ------------------------------------------------------------ PreviewTarget
 
-    override suspend fun acquireInput(width: Int, height: Int): PreviewInput =
+    override suspend fun acquireInput(width: Int, height: Int, guardTextureBounds: Boolean): PreviewInput =
         suspendCancellableCoroutine { cont ->
             handler.post {
                 try {
@@ -430,7 +469,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
                     val tex = GlUtil.createOesTexture()
                     val st = SurfaceTexture(tex)
                     st.setDefaultBufferSize(width, height)
-                    val input = Input(nextId.getAndIncrement(), tex, st, Surface(st), width, height)
+                    val input = Input(nextId.getAndIncrement(), tex, st, Surface(st), width, height, guardTextureBounds)
                     st.setOnFrameAvailableListener({ onFrameAvailable(input) }, handler)
                     inputs[input.id] = input
                     active = input
@@ -483,6 +522,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
         if (input !== active) return
         input.st.getTransformMatrix(texMatrix)
         normalizeTexMatrix(texMatrix)
+        if (input.guardTextureBounds) Ace5Preview.boundTexture(texMatrix)
         frameTimestampNs = input.st.timestamp
         if (!hasFrame) Log.d(TAG, "first frame ${input.w}x${input.h}")
         hasFrame = true
@@ -653,10 +693,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
                 } else {
                     cachedBackdropTex
                 }
-                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-                GLES30.glViewport(0, 0, windowW, windowH)
-                composite(scene, backdrop, rect, q)
-                core.swapBuffers(target)
+                presentPreview(core, target, scene, backdrop, rect, q)
             }
 
             // Zero-copy ping-pong swap so prevGradedFbo always holds the previous graded frame
@@ -762,7 +799,9 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
         return b.texture
     }
 
-    private fun composite(scene: GlFramebuffer, backdrop: Int, rect: PreviewRect, q: QualityProfile) {
+    private fun composite(
+        scene: GlFramebuffer, backdrop: Int, rect: PreviewRect, q: QualityProfile, batches: List<GlassBatch>,
+    ) {
         GLES30.glUseProgram(compositeProgram)
         val u = compositeU
         GLES30.glUniformMatrix4fv(u["uUvMatrix"], 1, false, GradeBinder.IDENTITY, 0)
@@ -794,7 +833,6 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
         GLES30.glUniform1f(u["uTime"], ((System.nanoTime() - startNs) / 1e9f) % 1000f)
         // Opaque viewfinder first. Draw each row of sibling lenses only inside
         // its shadow envelope, in back-to-front order. No scene readbacks.
-        val batches = glassBatches
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glUniform1i(u["uRectCount"], 0)
@@ -933,6 +971,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
     }
 
     private fun releaseFbos() {
+        previewScene = null
         listOfNotNull(gradedFbo, prevGradedFbo, sinkRawFbo, portraitFbo, blurA, blurB, histFbo).forEach { it.release() }
         gradedFbo = null; prevGradedFbo = null; sinkRawFbo = null; hasPrevGraded = false; portraitFbo = null; blurA = null; blurB = null; cachedBackdropTex = 0; histFbo = null
     }

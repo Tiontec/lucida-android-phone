@@ -109,7 +109,7 @@ class CameraOperationException(message: String, cause: Throwable? = null) : Exce
  */
 interface PreviewTarget {
     /** Creates a fresh external-OES SurfaceTexture input with the given buffer size. */
-    suspend fun acquireInput(width: Int, height: Int): PreviewInput
+    suspend fun acquireInput(width: Int, height: Int, guardTextureBounds: Boolean = false): PreviewInput
 
     /** Releases an input once the camera no longer produces into it. */
     fun releaseInput(input: PreviewInput)
