@@ -1,19 +1,9 @@
-# 澄影相机 Android 4.1.4 离线签名
+# 澄影相机 Android 4.3.0 离线签名
 
-此包仅供保管 4.1.3 正式签名的设备使用。candidate.apk 是 GitHub Actions 原始未签名文件，不能直接安装。不要卸载 4.1.3，不要把密钥库、私钥或密码放进聊天、代码库或公开的 Actions 日志。
+仅在正式分支的自动签名未启用时使用。先在保管 4.1.5 发行证书的原签名环境中解压，准备好 Python 3、JDK 21 和 Android SDK Build Tools 36。不要将密钥库、密码或私钥放入仓库或发给他人。
 
-1. 在原签名环境完整解压到新建目录。需要 Python 3、JDK 和 Android SDK Build Tools。用本机已有的可信工具，先阅读 sign.py，按 expected.json 及下方构建链接核对来源和文件摘要。
-2. 在解压目录运行下方命令，将路径替换为 4.1.3 的密钥库路径。只在自己电脑的本地终端按提示输入口令。如果有多把密钥，在命令末尾加 `--alias 密钥别名`。
+1. 核对 expected.json 与下方构建编号、源码提交和 APK 校验值。
+2. 在该目录运行 `python3 sign.py --ks /path/to/original-release.p12`。若有多个别名，追加 `--alias 别名`。如已使用原证书签好本次 APK，也可运行 `python3 sign.py --signed /path/to/signed.apk`。
+3. 签名工具会复核 APK、版本、证书与文件一致性。只需返回本次生成的 release-signature.json。它包含公开签名块、构建编号及校验值。请勿混用其他版本的签名。
 
-```sh
-python3 sign.py --ks "/path/to/original-release.keystore"
-```
-
-若原环境已使用自己的工具对本次 candidate.apk 做完 v2 签名，保留原始 ZIP 内容和对齐方式，改用下列命令校验并提取公开签名记录。
-
-```sh
-python3 sign.py --signed "/path/to/signed.apk"
-```
-
-3. 工具会核对 4.1.4（40104）、应用标识、文件摘要、证书指纹和签名前后内容。只需返回产生的 release-signature.json。该文件包含本次 APK 的公开签名块、文件摘要、源码提交号和构建编号，不含密钥或密码。出现证书不符时停止，不能用其他密钥替代。
-4. 发行时从本次通过全部测试的源码提交创建 publish/android-4.1.4 分支，仅在该分支根目录添加 release-signature.json。仓库流水线会复核来源、合并签名、独立验签、上传正式版和校验文件。完成后核对最新版和资产。
+发行证书 SHA-256 为 `b80a405ac1ae2722ab3dc4cbab4d4ef3c166d0a579711baea858da024e9c9522`。

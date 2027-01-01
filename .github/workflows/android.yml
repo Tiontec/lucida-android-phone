@@ -124,6 +124,21 @@ jobs:
           sudo apt-get install -y libegl1 libgl1-mesa-dri libgles2 python3-numpy
           /usr/bin/python3 tools/check_glass.py
 
+      - name: 为未开启自动签名的正式构建准备离线签名包
+        if: github.ref == 'refs/heads/android-release' && (vars.LUCIDA_AUTO_SIGN != 'enabled' || vars.LUCIDA_CERT_SHA256 == '')
+        run: |
+          set -eu
+          mkdir offline
+          cp dist/candidate.apk offline/
+          python3 tools/prepare_signing.py offline
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/android-release' && (vars.LUCIDA_AUTO_SIGN != 'enabled' || vars.LUCIDA_CERT_SHA256 == '')
+        with:
+          name: Lucida-Android-v${{ needs.meta.outputs.version }}-offline-signing
+          path: offline/
+          if-no-files-found: error
+          compression-level: 0
+
   sign:
     env:
       CERT_SHA256: ${{ vars.LUCIDA_CERT_SHA256 }}
