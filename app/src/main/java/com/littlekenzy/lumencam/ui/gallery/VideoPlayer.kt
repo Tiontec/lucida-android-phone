@@ -2,6 +2,12 @@ package com.littlekenzy.lumencam.ui.gallery
 
 import android.content.Context
 import android.graphics.Matrix
+import android.media.MediaFormat
+import android.os.Build
+import android.view.LayoutInflater
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import com.littlekenzy.lumencam.R
 import android.net.Uri
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -37,6 +43,38 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 
 /**
+ * Ask HDR-aware decoders for a tone-mapped output when the viewer is in SDR.
+ * Older codecs may ignore the request. TextureView also keeps output inside the
+ * SDR window instead of enabling an independent HDR SurfaceView.
+ */
+@OptIn(UnstableApi::class)
+private class SdrRenderers(context: Context) : DefaultRenderersFactory(context) {
+    override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
+        val delegate = super.getCodecAdapterFactory()
+        return MediaCodecAdapter.Factory { config ->
+            val transfer = config.format.colorInfo?.colorTransfer
+            if (Build.VERSION.SDK_INT >= 31 && config.surface != null &&
+                (transfer == C.COLOR_TRANSFER_HLG || transfer == C.COLOR_TRANSFER_ST2084)
+            ) {
+                val format = config.mediaFormat
+                format.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+                try {
+                    delegate.createAdapter(config)
+                } catch (_: IllegalArgumentException) {
+                    format.removeKey(MediaFormat.KEY_COLOR_TRANSFER_REQUEST)
+                    delegate.createAdapter(config)
+                } catch (_: android.media.MediaCodec.CodecException) {
+                    format.removeKey(MediaFormat.KEY_COLOR_TRANSFER_REQUEST)
+                    delegate.createAdapter(config)
+                }
+            } else {
+                delegate.createAdapter(config)
+            }
+        }
+    }
+}
+
+/**
  * Full video player with transport controls for [MediaType.VIDEO] items.
  * The player is released when the composable leaves the composition.
  */
@@ -47,10 +85,12 @@ fun VideoPlayer(
     modifier: Modifier = Modifier,
     autoPlay: Boolean = true,
     fillCrop: Boolean = false,
+    hdr: Boolean = true,
 ) {
     val context = LocalContext.current
-    val player = remember(uri) {
-        ExoPlayer.Builder(context).build().apply {
+    val player = remember(uri, hdr) {
+        val builder = if (hdr) ExoPlayer.Builder(context) else ExoPlayer.Builder(context, SdrRenderers(context))
+        builder.build().apply {
             setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
             repeatMode = Player.REPEAT_MODE_OFF
@@ -62,18 +102,22 @@ fun VideoPlayer(
         player.playWhenReady = autoPlay
     }
     DisposableEffect(player) { onDispose { player.release() } }
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                useController = true
-                resizeMode = if (fillCrop) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
-                setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                this.player = player
-            }
-        },
-        update = { it.player = player },
-    )
+    androidx.compose.runtime.key(hdr) {
+        AndroidView(
+            modifier = modifier,
+            factory = { ctx ->
+                val surface = if (hdr) PlayerView(ctx) else
+                    LayoutInflater.from(ctx).inflate(R.layout.album_sdr_player, null) as PlayerView
+                surface.apply {
+                    useController = true
+                    resizeMode = if (fillCrop) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    this.player = player
+                }
+            },
+            update = { it.player = player },
+        )
+    }
 }
 
 /**

@@ -1,4 +1,4 @@
-# 澄影相机 Android 4.1.5
+# 澄影相机 Android 4.3.0
 
 [正式发行版与源码](https://github.com/Tiontec/lucida-android-phone/releases) · [中文更新说明](CHANGES.md) · [构建记录](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-4.1.5)
 [受保护环境自动签名](tools/AUTO_SIGN.md)

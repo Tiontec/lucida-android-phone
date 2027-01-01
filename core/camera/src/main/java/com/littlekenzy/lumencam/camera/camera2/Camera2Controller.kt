@@ -564,8 +564,9 @@ class Camera2Controller(
                     CaptureMode.NIGHT -> CameraMath.pickFpsRange(c.aeFpsRanges, 30, lowLight = true)
                     CaptureMode.SLOW_MOTION -> CameraMath.pickFpsRange(c.aeFpsRanges, c.maxAeFps)
                     CaptureMode.VIDEO, CaptureMode.TIME_LAPSE -> CameraMath.pickFpsRange(c.aeFpsRanges, effectiveTargetFps)
-                    CaptureMode.PHOTO -> if (cfg.livePhoto) CameraMath.pickSmoothPhotoFpsRange(c.aeFpsRanges) else null
-                    else -> null
+                    CaptureMode.PHOTO -> if (cfg.livePhoto) CameraMath.pickSmoothPhotoFpsRange(c.aeFpsRanges)
+                        else CameraMath.pickPreviewFpsRange(c.aeFpsRanges)
+                    else -> if (manualExposure) null else CameraMath.pickPreviewFpsRange(c.aeFpsRanges)
                 }
                 range?.let { b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it.toRange()) }
             }

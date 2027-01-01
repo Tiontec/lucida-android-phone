@@ -65,6 +65,8 @@ class GalleryViewModel @Inject constructor(
     private val mediaRepo: MediaRepository,
 ) : ViewModel() {
 
+    internal val displayPreferences = AlbumDisplayPreferences(context)
+
     private val _selection = MutableStateFlow<Set<Long>>(emptySet())
     val selection: StateFlow<Set<Long>> = _selection.asStateFlow()
 

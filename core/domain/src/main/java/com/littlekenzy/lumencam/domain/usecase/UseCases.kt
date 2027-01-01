@@ -157,7 +157,8 @@ class CapturePhotoUseCase(
         val needsCrop = processor.needsAspectCrop(photo.jpegFile, settings.aspectRatio)
         val needsDigitalZoom = extraDigitalZoom > 1.001f
         val finalJpeg: File
-        if (nightBoost || settings.captureMark != 0 || !effectiveLook.isIdentity || hasCustom3DLut || mirror || needsCrop || needsDigitalZoom) {
+        val wantHdr = settings.hdrEnabled && processor.supportsHdrPhoto()
+        if (wantHdr || nightBoost || settings.captureMark != 0 || !effectiveLook.isIdentity || hasCustom3DLut || mirror || needsCrop || needsDigitalZoom) {
             finalJpeg = File(cacheDir(), "$baseName.jpg")
             processor.process(
                 input = photo.jpegFile,
@@ -173,6 +174,7 @@ class CapturePhotoUseCase(
                     nightBalance = nightBoost && look.curve.isIdentity,
                     captureMark = settings.captureMark, markOpacity = settings.markOpacity,
                     location = geo,
+                    hdr = wantHdr,
                 ),
             )
             photo.jpegFile.delete()

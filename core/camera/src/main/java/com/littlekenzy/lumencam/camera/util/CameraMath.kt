@@ -67,6 +67,18 @@ object CameraMath {
         return pickFpsRange(ranges, 30)
     }
 
+    /**
+     * 取景优先流畅：取设备支持的最高帧率档（封顶 120）。同一上限里优先下限接近 30 的可变范围，
+     * 暗处仍能正常曝光。设备最高只有 30 时沿用实况的选择规则。
+     */
+    fun pickPreviewFpsRange(ranges: List<IntSpan>): IntSpan? {
+        val top = ranges.map { it.upper }.filter { it in 60..120 }.maxOrNull()
+            ?: return pickSmoothPhotoFpsRange(ranges)
+        val best = ranges.filter { it.upper == top }
+        return best.filter { it.lower in 24..60 }.minByOrNull { kotlin.math.abs(it.lower - 30) }
+            ?: best.maxByOrNull { it.lower }
+    }
+
     fun IntSpan.toRange(): Range<Int> = Range(lower, upper)
 
     /**

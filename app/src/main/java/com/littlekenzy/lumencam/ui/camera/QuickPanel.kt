@@ -19,8 +19,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.FlashOn
@@ -34,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +73,7 @@ enum class QuickAction(
     val icon: ImageVector,
 ) {
     FILTERS("filters", "滤镜影调", Icons.Rounded.AutoAwesome),
+    LUT("lut", "LUT", Icons.Rounded.Style),
     FLASH("flash", "闪光灯", Icons.Rounded.FlashOn),
     PALETTE("palette", "调色盘", Icons.Rounded.Palette),
     ASPECT("aspect", "比例", Icons.Rounded.Crop),
@@ -112,6 +116,7 @@ fun QuickPanel(
     val count = if (compact || state.settings.buttonSize > 60) 2 else 3
     var editing by remember { mutableStateOf(false) }
     var moveFrom by remember { mutableStateOf(-1) }
+    var showLut by remember { mutableStateOf(false) }
 
     GlassPanel(
         modifier = modifier.fillMaxWidth(),
@@ -120,6 +125,8 @@ fun QuickPanel(
     ) {
         // A complete scrolling column keeps the last row and the extra actions
         // reachable even when the camera card occupies only 42% of the screen.
+        // 关掉到边拉伸：拉伸只变形界面层，下面的 GL 玻璃不跟着变，看起来就是残影
+        CompositionLocalProvider(LocalOverscrollFactory provides null) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -163,6 +170,7 @@ fun QuickPanel(
                                 modifier = Modifier.weight(1f),
                             ) {
                                 when {
+                                    !editing && action == QuickAction.LUT -> showLut = true
                                     !editing -> handleAction(context, vm, action, onOpenLutStudio, onOpenCleanShot, onOpenLiveToVideo)
                                     moveFrom < 0 -> moveFrom = index
                                     else -> {
@@ -202,7 +210,9 @@ fun QuickPanel(
                 )
             }
         }
+        }
     }
+    if (showLut) LutQuickSheet(vm, state) { showLut = false }
 }
 
 @Composable
@@ -250,6 +260,7 @@ private fun QuickCell(
 
 private fun actionActive(action: QuickAction, state: CameraUiState): Boolean = when (action) {
     QuickAction.FILTERS -> state.panel == CameraPanel.FILTERS
+    QuickAction.LUT -> state.activeCustomLutName != null
     QuickAction.FLASH -> state.flash != FlashMode.OFF
     QuickAction.PALETTE -> state.panel == CameraPanel.ADJUST || state.panel == CameraPanel.CURVES
     QuickAction.ASPECT -> false
@@ -271,6 +282,7 @@ private fun handleAction(
 ) {
     when (action) {
         QuickAction.FILTERS -> vm.onTogglePanel(CameraPanel.FILTERS)
+        QuickAction.LUT -> Unit // 快捷条由面板自己弹出
         QuickAction.FLASH -> vm.onCycleFlash()
         QuickAction.PALETTE -> vm.onTogglePanel(if (vm.state.value.panel == CameraPanel.ADJUST) CameraPanel.CURVES else CameraPanel.ADJUST)
         QuickAction.ASPECT -> vm.onCycleAspect()

@@ -119,6 +119,8 @@ fun MediaViewerScreen(
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val pageIndex = pager.currentPage.coerceIn(0,items.lastIndex)
     val current = items.getOrNull(pageIndex)
+    val display by vm.displayPreferences.state.collectAsStateWithLifecycle()
+    AlbumPhotoWindow(display.hdr && current?.type == MediaType.PHOTO)
     var scrub by remember(items) { mutableStateOf<Int?>(null) }
     var playOnce by remember(current?.id, scrub == null, resumed, pager.isScrollInProgress) { mutableStateOf(0) }
     val reduce = com.littlekenzy.lumencam.designsystem.glass.rememberReduceMotion()
@@ -131,7 +133,7 @@ fun MediaViewerScreen(
         Box(Modifier.fillMaxSize().background(Color.Black)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             PhotoGlassHost(
-                enabled = current?.type == MediaType.PHOTO && !playingLive && chromeVisible,
+                enabled = display.glass && current?.type == MediaType.PHOTO && !playingLive && chromeVisible,
                 background = Color.Black,
                 photos = { recording ->
                     Box(Modifier.fillMaxSize().then(recording)) {
@@ -145,11 +147,13 @@ fun MediaViewerScreen(
                         when (item.type) {
                             MediaType.VIDEO -> VideoPlayer(item.uri, Modifier.fillMaxSize()
                                 .padding(bottom=if (chromeVisible) insets.calculateBottomPadding()+138.dp else 0.dp),
+                                hdr = display.hdr,
                                 autoPlay = page == pager.settledPage && scrub == null && resumed && !pager.isScrollInProgress)
                             MediaType.PHOTO -> ZoomablePhoto(
                                 item = item,
                                 isCurrentPage = page == pager.settledPage && scrub == null && resumed && !pager.isScrollInProgress,
-                                autoPreview = !reduce, onDismiss = onBack,
+                                autoPreview = display.autoPreview && !reduce, onDismiss = onBack,
+                                hdr = display.hdr,
                                 playOnce = if (page == pager.currentPage) playOnce else 0,
                                 onTap = { chromeVisible = !chromeVisible },
                                 onLivePlayingChanged = { if (page == pager.currentPage) playingLive = it },
@@ -251,6 +255,7 @@ private fun ZoomablePhoto(
     item: MediaItem,
     isCurrentPage: Boolean,
     autoPreview: Boolean, onDismiss: () -> Unit,
+    hdr: Boolean,
     playOnce: Int,
     onTap: () -> Unit,
     onLivePlayingChanged: (Boolean) -> Unit,
@@ -366,9 +371,10 @@ private fun ZoomablePhoto(
         val viewerContext = LocalContext.current
         // Decode up to 4096px native resolution instead of screen viewport size (~1080px) so
         // zooming 2.5x-6x onto small text/numbers stays crisp instead of stretching a thumbnail.
-        val fullResRequest = remember(item.uri) {
+        val fullResRequest = remember(item.uri, item.sizeBytes, item.dateTakenMs, hdr) {
             ImageRequest.Builder(viewerContext)
                 .data(item.uri)
+                .albumStill(item, hdr)
                 .size(4096, 4096)
                 .scale(Scale.FIT)
                 .precision(Precision.INEXACT)

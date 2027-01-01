@@ -23,6 +23,19 @@ import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
+import androidx.camera.core.DynamicRange
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import com.littlekenzy.lumencam.domain.model.VideoRange
+import com.littlekenzy.lumencam.domain.model.VideoResolution
+import kotlinx.coroutines.CompletableDeferred
+import java.io.File
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -72,7 +85,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -134,6 +146,71 @@ class CameraXController(
         preview?.targetRotation = surfaceRotation
     }
 
+    private var videoCapture: VideoCapture<Recorder>? = null
+    private var nativeRecording: Recording? = null
+    private var nativeDone: CompletableDeferred<Boolean>? = null
+    private var nativeFile: File? = null
+
+    override val nativeHdrVideo: Boolean get() = videoCapture != null
+
+    /** 设备声明支持才返回对应的动态范围；杜比视界只有带杜比编码器的机型才有 */
+    private fun nativeRange(p: ProcessCameraProvider, selector: CameraSelector, config: SessionConfig): DynamicRange? {
+        if (config.mode != CaptureMode.VIDEO) return null
+        val wanted = when (config.videoRange) {
+            VideoRange.SDR -> return null
+            VideoRange.HLG -> DynamicRange.HLG_10_BIT
+            VideoRange.DOLBY_VISION -> DynamicRange.DOLBY_VISION_10_BIT
+        }
+        val supported = runCatching {
+            val info = selector.filter(p.availableCameraInfos).first()
+            wanted in Recorder.getVideoCapabilities(info).supportedDynamicRanges
+        }.getOrDefault(false)
+        return if (supported) wanted else null
+    }
+
+    override val nativeRecordingFinished: Boolean get() = nativeDone?.isCompleted == true
+
+    @SuppressLint("MissingPermission")
+    override fun startNativeRecording(file: File, audio: Boolean, orientationDegrees: Int): Boolean {
+        val capture = videoCapture ?: return false
+        if (nativeRecording != null) return false
+        // The activity is portrait-locked. Record in the physical orientation at shutter time.
+        capture.targetRotation = CameraMath.surfaceRotationForOrientation(orientationDegrees)
+        var pending = capture.output.prepareRecording(context, FileOutputOptions.Builder(file).build())
+        if (audio) pending = pending.withAudioEnabled()
+        val done = CompletableDeferred<Boolean>()
+        nativeRecording = pending.start(mainExecutor) { event ->
+            if (event is VideoRecordEvent.Finalize) {
+                // A failed codec may leave an MP4 header but no usable frames.
+                done.complete(!event.hasError() && event.recordingStats.recordedDurationNanos > 0L)
+            }
+        }
+        nativeDone = done
+        nativeFile = file
+        return true
+    }
+
+    override fun pauseNativeRecording(paused: Boolean) {
+        if (paused) nativeRecording?.pause() else nativeRecording?.resume()
+    }
+
+    override suspend fun stopNativeRecording(): File? {
+        val active = nativeRecording ?: return null
+        // Snapshot this recording before suspending. A later take must never replace its file.
+        val file = nativeFile ?: return null
+        val done = nativeDone ?: return null
+        nativeRecording = null
+        nativeFile = null
+        nativeDone = null
+        active.stop()
+        val ok = withTimeoutOrNull(15_000L) { done.await() } == true
+        if (!ok || file.length() == 0L) {
+            file.delete()
+            return null
+        }
+        return file
+    }
+
     override suspend fun start(config: SessionConfig, target: PreviewTarget) = withContext(Dispatchers.Main.immediate) {
         _state.value = CameraSessionState.Opening
         try {
@@ -160,13 +237,18 @@ class CameraXController(
                 if (ext != null) add(Triple(baseSelector, null, true))
                 add(Triple(baseSelector, null, false))
             }
+            // HDR 录像组合绑定失败时，最后一轮退回普通录像
+            var hdrRange = nativeRange(p, baseSelector, config)
             var bound: Camera? = null
             var usedExt: String? = null
             var lastError: Throwable? = null
-            for ((sel, e, tuned) in attempts) {
+            val rounds = if (hdrRange != null) attempts + attempts else attempts
+            for ((index, attempt) in rounds.withIndex()) {
+                val (sel, e, tuned) = attempt
+                if (index == attempts.size) hdrRange = null
                 try {
                     p.unbindAll()
-                    val useCases = buildUseCases(config, caps, target, tuned = tuned && e == null)
+                    val useCases = buildUseCases(config, caps, target, tuned = tuned && e == null, range = hdrRange)
                     bound = p.bindToLifecycle(owner, sel, *useCases.toTypedArray())
                     usedExt = e
                     break
@@ -209,7 +291,7 @@ class CameraXController(
         }
     }
 
-    private fun buildUseCases(config: SessionConfig, caps: CameraCapabilities?, target: PreviewTarget, tuned: Boolean): List<UseCase> {
+    private fun buildUseCases(config: SessionConfig, caps: CameraCapabilities?, target: PreviewTarget, tuned: Boolean, range: DynamicRange? = null): List<UseCase> {
         val ratio = when (config.aspect) {
             AspectRatioMode.RATIO_16_9, AspectRatioMode.FULL -> AspectRatio.RATIO_16_9
             else -> AspectRatio.RATIO_4_3
@@ -237,8 +319,9 @@ class CameraXController(
                 CaptureMode.NIGHT -> CameraMath.pickFpsRange(caps.aeFpsRanges, 30, lowLight = true)
                 CaptureMode.SLOW_MOTION -> CameraMath.pickFpsRange(caps.aeFpsRanges, caps.maxAeFps)
                 CaptureMode.VIDEO, CaptureMode.TIME_LAPSE -> CameraMath.pickFpsRange(caps.aeFpsRanges, config.targetFps)
-                CaptureMode.PHOTO -> if (config.livePhoto) CameraMath.pickSmoothPhotoFpsRange(caps.aeFpsRanges) else null
-                else -> null
+                CaptureMode.PHOTO -> if (config.livePhoto) CameraMath.pickSmoothPhotoFpsRange(caps.aeFpsRanges)
+                    else CameraMath.pickPreviewFpsRange(caps.aeFpsRanges)
+                else -> CameraMath.pickPreviewFpsRange(caps.aeFpsRanges)
             }
             fpsRange?.let {
                 val range = it.toRange()
@@ -296,6 +379,8 @@ class CameraXController(
                 )
             }
         }
+        // 取景保持 SDR（滤镜管线是 8 位），只有录像流走 10 位
+        if (range != null) previewBuilder.setDynamicRange(DynamicRange.SDR)
         val pv = previewBuilder.build()
         val mirrored = config.lens.facing == LensFacing.FRONT
         pv.setSurfaceProvider(mainExecutor) { request -> provideSurface(request, target, mirrored) }
@@ -303,6 +388,24 @@ class CameraXController(
 
         val useCases = mutableListOf<UseCase>(pv)
         imageCapture = null
+        videoCapture = null
+        if (range != null) {
+            val quality = when (config.videoResolution) {
+                VideoResolution.UHD -> Quality.UHD
+                VideoResolution.FHD -> Quality.FHD
+                VideoResolution.HD -> Quality.HD
+            }
+            val recorder = Recorder.Builder()
+                .setQualitySelector(QualitySelector.from(quality, FallbackStrategy.lowerQualityOrHigherThan(quality)))
+                .build()
+            val capture = VideoCapture.Builder(recorder)
+                .setDynamicRange(range)
+                .setTargetFrameRate(android.util.Range(config.targetFps, config.targetFps))
+                .setTargetRotation(displayRotation)
+                .build()
+            useCases.add(capture)
+            videoCapture = capture
+        }
         if (!config.mode.isVideo) {
             val targetAspectFloat = if (ratio == AspectRatio.RATIO_16_9) 16f / 9f else 4f / 3f
             val captureSelector = ResolutionSelector.Builder()
@@ -439,6 +542,7 @@ class CameraXController(
         camera = null
         preview = null
         imageCapture = null
+        videoCapture = null
         _state.value = CameraSessionState.Idle
     }
 

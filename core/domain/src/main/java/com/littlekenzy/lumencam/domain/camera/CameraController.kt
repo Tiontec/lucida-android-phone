@@ -58,6 +58,13 @@ interface CameraController {
 
     /** Display rotation (android.view.Surface.ROTATION_*) used for preview orientation. */
     fun setDisplayRotation(surfaceRotation: Int)
+
+    /** 当前会话由系统录制器直接编码 HDR / 杜比视界（不经过滤镜管线） */
+    val nativeHdrVideo: Boolean get() = false
+    val nativeRecordingFinished: Boolean get() = false
+    fun startNativeRecording(file: java.io.File, audio: Boolean, orientationDegrees: Int): Boolean = false
+    fun pauseNativeRecording(paused: Boolean) = Unit
+    suspend fun stopNativeRecording(): java.io.File? = null
 }
 
 /** Builds controllers on demand so the active backend can be swapped at runtime. */

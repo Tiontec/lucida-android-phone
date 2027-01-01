@@ -35,6 +35,9 @@ enum class VideoResolution(val label: String, val longEdge: Int, val shortEdge: 
 
 enum class StabilizationMode { OFF, STANDARD, GYRO_EIS }
 
+/** 录像动态范围：非 SDR 时由系统录制器直接编码 10 位画面 */
+enum class VideoRange { SDR, HLG, DOLBY_VISION }
+
 enum class CameraBackend { CAMERAX, CAMERA2 }
 
 /**
@@ -85,6 +88,7 @@ data class SessionConfig(
     val livePhoto: Boolean = false,
     /** Hardware JPEG encoder quality (70..100) for CameraX ImageCapture. */
     val jpegQuality: Int = 95,
+    val videoRange: VideoRange = VideoRange.SDR,
 )
 
 data class PhotoRequest(

@@ -216,6 +216,13 @@ fun SettingsScreen(
                     leading = Icons.Rounded.Extension,
                     trailing = { GlassChip("自定义",false,{ book.open(dark); onBack() },overGpuGlass=false) },
                 )
+                val host = androidx.compose.ui.platform.LocalContext.current
+                SettingsRow(
+                    title = "备份与迁移",
+                    subtitle = "设置、玻璃方案、LUT、360° 全景打包导出和导入",
+                    leading = Icons.Rounded.Extension,
+                    trailing = { GlassChip("打开",false,{ host.startActivity(android.content.Intent(host, BackupActivity::class.java)) },overGpuGlass=false) },
+                )
             }
             SettingsGroupCard {
                 SettingsToggleRow(

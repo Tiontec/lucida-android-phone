@@ -39,6 +39,7 @@ data class CameraUiState(
     val flash: FlashMode = FlashMode.OFF,
     val timer: TimerMode = TimerMode.OFF,
     val hdr: Boolean = false,
+    val dolby: Boolean = false,
     val zoom: Float = 1f,
     // Transient wheel feedback only. Capture, stabilization and rendering use zoom.
     val zoomSelection: Float? = null,

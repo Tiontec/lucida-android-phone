@@ -9,6 +9,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class MotionPhotoCodecTest {
 
@@ -61,5 +63,45 @@ class MotionPhotoCodecTest {
     fun plainJpegReturnsNullLength() {
         val jpegFile = tmp.newFile("plain.jpg").apply { writeBytes(fakeJpeg()) }
         assertNull(MotionPhotoCodec.findMp4Length(jpegFile))
+    }
+
+    @Test
+    fun gainMapAndMpIndexSurviveLivePhotoEmbedding() {
+        val gain = fakeJpeg(withExif = false)
+        val scan = fakeJpeg(withExif = false).drop(2).toByteArray()
+        val clip = tmp.newFile("clip.mp4").apply { writeBytes(ByteArray(256) { it.toByte() }) }
+        val image = tmp.newFile("gain.jpg")
+        val output = tmp.newFile("motion.jpg")
+        fun segment(marker: Int, data: ByteArray) =
+            byteArrayOf(-1, marker.toByte(), ((data.size + 2) shr 8).toByte(), (data.size + 2).toByte()) + data
+        val xml = "http://ns.adobe.com/xap/1.0/\u0000" +
+            """<Container:Item Item:Semantic="GainMap" Item:Length="${gain.size}"/>"""
+        val xmp = segment(0xe1, xml.toByteArray())
+        for (order in listOf(ByteOrder.BIG_ENDIAN, ByteOrder.LITTLE_ENDIAN)) {
+            for (xmpFirst in listOf(true, false)) {
+                val tiff = ByteBuffer.allocate(58).order(order)
+                tiff.putShort((if (order == ByteOrder.BIG_ENDIAN) 0x4d4d else 0x4949).toShort())
+                tiff.putShort(42).putInt(8).putShort(1)
+                tiff.putShort(0xb002.toShort()).putShort(7).putInt(32).putInt(26).putInt(0)
+                val primaryEnd = 2 + xmp.size + 8 + tiff.capacity() + scan.size
+                tiff.putInt(30, primaryEnd)
+                tiff.putInt(46, gain.size)
+                tiff.putInt(50, primaryEnd - 10 - (if (xmpFirst) xmp.size else 0))
+                val mpf = segment(0xe2, "MPF\u0000".toByteArray() + tiff.array())
+                val header = if (xmpFirst) xmp + mpf else mpf + xmp
+                image.writeBytes(byteArrayOf(-1, -40) + header + scan + gain)
+                MotionPhotoCodec.embed(image, clip, output)
+                val result = output.readBytes()
+                val text = String(result, Charsets.ISO_8859_1)
+                assertTrue(text.contains("""Item:Semantic="GainMap" Item:Length="${gain.size}""""))
+                val base = text.indexOf("MPF\u0000") + 4
+                val bytes = ByteBuffer.wrap(result).order(order)
+                val gainAt = result.size - clip.length().toInt() - gain.size
+                assertEquals(gainAt, bytes.getInt(base + 30))
+                assertEquals(gainAt, base + bytes.getInt(base + 50))
+                assertArrayEquals(gain, result.copyOfRange(gainAt, gainAt + gain.size))
+                assertEquals(clip.length(), MotionPhotoCodec.findMp4Length(output))
+            }
+        }
     }
 }

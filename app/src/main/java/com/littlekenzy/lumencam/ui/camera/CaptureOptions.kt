@@ -53,6 +53,9 @@ internal fun CaptureOptions(state: CameraUiState, vm: CameraViewModel, top: Dp, 
                 OptionsRow("画质", listOf(85,95,100), settings.jpegQuality,
                     { when(it) { 85 -> "标准"; 95 -> "高清"; else -> "极佳" } }
                 ) { quality -> vm.updateSpec { it.copy(jpegQuality = quality) } }
+                OptionsRow("HDR", listOf(false, true), state.hdr, { if (it) "开" else "关" }) { vm.onToggleHdr() }
+                Text("开启后：照片和夜景存为 Ultra HDR（Android 14 起）；录像用 10 位 HLG，滤镜不写入成片。",
+                    color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, lineHeight = 17.sp)
                 OptionsRow("画幅", listOf(AspectRatioMode.RATIO_16_9, AspectRatioMode.RATIO_4_3,
                     AspectRatioMode.RATIO_1_1, AspectRatioMode.FULL), state.aspect, { it.label }
                 ) { aspect -> vm.updateSpec { it.copy(aspectRatio = aspect) } }
