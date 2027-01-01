@@ -5,6 +5,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 
 /**
@@ -33,6 +35,10 @@ object MotionPhotoCodec {
         """Item:Semantic="MotionPhoto"[^>]*?Item:Length="(\d+)"|Item:Length="(\d+)"[^>]*?Item:Semantic="MotionPhoto"""",
         setOf(RegexOption.DOT_MATCHES_ALL),
     )
+    private val GAIN_MAP_REGEX = Regex(
+        """Item:Semantic="GainMap"[^>]*?Item:Length="(\d+)"|Item:Length="(\d+)"[^>]*?Item:Semantic="GainMap"""",
+        setOf(RegexOption.DOT_MATCHES_ALL),
+    )
     private val MICRO_VIDEO_OFFSET_REGEX = Regex("""GCamera:MicroVideoOffset="(\d+)"""")
 
     /**
@@ -54,17 +60,17 @@ object MotionPhotoCodec {
         val mp4Length = mp4File.length()
         require(mp4Length > 0L) { "MP4 clip is empty" }
 
-        val xmpXml = buildXmp(mp4Length, presentationTimestampUs)
-        val xmpPayload = XMP_HEADER + xmpXml.toByteArray(StandardCharsets.UTF_8)
-        val xmpSegmentLen = xmpPayload.size + 2
-        require(xmpSegmentLen <= 0xFFFF) { "XMP payload exceeds APP1 limit" }
-
+        // 原图是 Ultra HDR 时，增益图条目要写回新的 XMP，否则替换 XMP 后 HDR 失效
+        val gainMapLength = extractXmpString(jpeg)?.let { old ->
+            GAIN_MAP_REGEX.find(old)?.let { m -> m.groupValues[1].ifEmpty { m.groupValues[2] }.toLongOrNull() }
+        }
         // Trim any trailing bytes after the true final JPEG EOI (FF D9) if present.
         val jpegEnd = findTrailingEoiEnd(jpeg)
 
         // Walk header segments so EXIF stays at the front and any existing XMP APP1 is replaced.
         var pos = 2
         var insertAt = 2
+        var mpIndex: MpIndex? = null
         val skipRanges = ArrayList<IntRange>()
         while (pos + 4 <= jpegEnd) {
             if ((jpeg[pos].toInt() and 0xFF) != 0xFF) break
@@ -84,7 +90,9 @@ object MotionPhotoCodec {
             val segEnd = (mPos + 1 + segLen).coerceAtMost(jpegEnd)
             val dataStart = mPos + 3
 
-            if (marker == 0xE0) {
+            if (marker == 0xE2 && matchesAt(jpeg, dataStart, byteArrayOf(77, 80, 70, 0))) {
+                mpIndex = readMpIndex(jpeg, dataStart + 4, segEnd, jpegEnd)
+            } else if (marker == 0xE0) {
                 // Keep APP0 (JFIF) before XMP.
                 insertAt = segEnd
             } else if (marker == 0xE1) {
@@ -94,6 +102,22 @@ object MotionPhotoCodec {
                 }
             }
             pos = segEnd
+        }
+
+        val xmpXml = buildXmp(mp4Length, presentationTimestampUs, gainMapLength)
+        val xmpPayload = XMP_HEADER + xmpXml.toByteArray(StandardCharsets.UTF_8)
+        val xmpSegmentLen = xmpPayload.size + 2
+        require(xmpSegmentLen <= 0xFFFF) { "XMP payload exceeds APP1 limit" }
+
+        // MPF indexes the primary JPEG by absolute size and the second JPEG relative to
+        // its TIFF header. XMP can be on either side of that header, so their deltas differ.
+        mpIndex?.let { index ->
+            val inserted = xmpSegmentLen + 2
+            val grow = inserted - skipRanges.sumOf { it.last + 1 - it.first }
+            val beforeTiff = (if (insertAt <= index.tiffStart) inserted else 0) -
+                skipRanges.filter { it.last < index.tiffStart }.sumOf { it.last + 1 - it.first }
+            index.buffer.putInt(index.entries + 4, index.primaryEnd + grow)
+            index.buffer.putInt(index.entries + 24, index.primaryEnd - index.tiffStart + grow - beforeTiff)
         }
 
         BufferedOutputStream(FileOutputStream(output), 64 * 1024).use { out ->
@@ -195,7 +219,48 @@ object MotionPhotoCodec {
         return null
     }
 
-    private fun buildXmp(mp4Length: Long, presentationTimestampUs: Long): String = """
+    private data class MpIndex(val buffer: ByteBuffer, val tiffStart: Int, val entries: Int, val primaryEnd: Int)
+
+    // Restrict edits to a bounded two-image MPF segment with a verified second JPEG.
+    private fun readMpIndex(data: ByteArray, start: Int, end: Int, jpegEnd: Int): MpIndex? {
+        val size = end - start
+        if (size < 8) return null
+        val b = ByteBuffer.wrap(data, start, size).slice()
+        when (b.getShort(0).toInt()) {
+            0x4949 -> b.order(ByteOrder.LITTLE_ENDIAN)
+            0x4d4d -> b.order(ByteOrder.BIG_ENDIAN)
+            else -> return null
+        }
+        if (b.getShort(2).toInt() != 42) return null
+        val ifd = b.getInt(4)
+        if (ifd !in 8..size - 2) return null
+        val count = b.getShort(ifd).toInt() and 0xffff
+        if (count > (size - ifd - 2) / 12) return null
+        for (i in 0 until count) {
+            val tag = ifd + 2 + i * 12
+            if ((b.getShort(tag).toInt() and 0xffff) != 0xb002) continue
+            if (b.getShort(tag + 2).toInt() != 7 || b.getInt(tag + 4) != 32) return null
+            val table = b.getInt(tag + 8)
+            if (table !in (ifd + 2 + count * 12 + 4)..(size - 32)) return null
+            val offset = b.getInt(table + 24)
+            if (offset !in size..(jpegEnd - start - 2)) return null
+            val next = start + offset
+            if (b.getInt(table + 20) != jpegEnd - next || b.getInt(table + 8) != 0) return null
+            if (data[next] != 0xff.toByte() || data[next + 1] != 0xd8.toByte()) return null
+            if (data[next - 2] != 0xff.toByte() || data[next - 1] != 0xd9.toByte()) return null
+            return MpIndex(b, start, table, next)
+        }
+        return null
+    }
+
+    private fun gainMapItem(length: Long?): String = if (length == null) "" else
+        "<rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Mime=\"image/jpeg\" " +
+            "Item:Semantic=\"GainMap\" Item:Length=\"$length\" Item:Padding=\"0\"/></rdf:li>"
+
+    private fun hdrAttributes(length: Long?): String =
+        if (length == null) "" else "xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0/\" hdrgm:Version=\"1.0\""
+
+    private fun buildXmp(mp4Length: Long, presentationTimestampUs: Long, gainMapLength: Long?): String = """
         |<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="液态相机">
         | <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
         |  <rdf:Description rdf:about=""
@@ -203,6 +268,7 @@ object MotionPhotoCodec {
         |    xmlns:Container="http://ns.google.com/photos/1.0/container/"
         |    xmlns:Item="http://ns.google.com/photos/1.0/container/item/"
         |    GCamera:MotionPhoto="1"
+        |    ${hdrAttributes(gainMapLength)}
         |    GCamera:MotionPhotoVersion="1"
         |    GCamera:MotionPhotoPresentationTimestampUs="$presentationTimestampUs"
         |    GCamera:MicroVideo="1"
@@ -218,6 +284,7 @@ object MotionPhotoCodec {
         |        Item:Length="0"
         |        Item:Padding="0"/>
         |     </rdf:li>
+        |     ${gainMapItem(gainMapLength)}
         |     <rdf:li rdf:parseType="Resource">
         |      <Container:Item
         |        Item:Mime="video/mp4"

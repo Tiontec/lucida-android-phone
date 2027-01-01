@@ -62,6 +62,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         handleIncomingIntent(intent)
 
+        // 高刷屏：同分辨率下选最高刷新模式（不超过 120 Hz），取景和界面都更顺
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.let { display ->
+            val current = display.mode
+            display.supportedModes
+                .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight && it.refreshRate <= 121f }
+                .maxByOrNull { it.refreshRate }
+                ?.let { best -> window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId } }
+        }
         setContent {
             val settingsVm: SettingsViewModel = hiltViewModel()
             val updateVm: UpdateViewModel = hiltViewModel()

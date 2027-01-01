@@ -17,7 +17,7 @@ import tempfile
 RUN = __RUN__
 SOURCE = "__SHA__"
 EXPECTED = "__APK__"
-CERT = "3348305d0e39090b7f70ecb928abf0a2c822cb4c9d84970154a799142d25ea73"
+CERT = "b80a405ac1ae2722ab3dc4cbab4d4ef3c166d0a579711baea858da024e9c9522"
 VERSION = "__VERSION__"
 HERE = Path(__file__).resolve().parent
 INPUT = HERE / "candidate.apk"
@@ -56,7 +56,7 @@ def inspect(path):
                                      encoding="utf-8", errors="replace")
     require(re.search(r"^Number of signers: 1\s*$", signer, re.M), "签名者数量不符")
     require(re.search(r"^(?:V2 Signer:|Signer #1) certificate SHA-256 digest: "+CERT+r"\s*$", signer, re.M),
-            "证书与 4.0.6 不同，已停止。请使用原签名。")
+            "证书与 4.1.5 不同，已停止。请使用原签名。")
     require("Verified using v2 scheme (APK Signature Scheme v2): true" in signer, "未通过 v2 验签")
     signed = path.read_bytes()
     data = INPUT.read_bytes()

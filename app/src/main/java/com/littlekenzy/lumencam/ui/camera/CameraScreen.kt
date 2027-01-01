@@ -349,6 +349,7 @@ private fun CameraScreen(
                 iconRotation = iconRotation,
                 onFlash = vm::onCycleFlash,
                 onHdr = vm::onToggleHdr,
+                onDolby = vm::onToggleDolby,
                 onLive = vm::onToggleLivePhoto,
                 onOptions = { options.value = !options.value },
                 onToggleBakeLut = vm::onToggleBakeLutIntoVideo,
@@ -612,6 +613,7 @@ private fun TopBar(
     iconRotation: Float,
     onFlash: () -> Unit,
     onHdr: () -> Unit,
+    onDolby: () -> Unit,
     onLive: () -> Unit,
     onOptions: () -> Unit,
     onToggleBakeLut: () -> Unit,
@@ -641,7 +643,12 @@ private fun TopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassArea(Zone.TL) {
-            SpecPill(specPillText(state), modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp), onClick = onOptions)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SpecPill(specPillText(state), modifier = Modifier.weight(1f, fill = false), onClick = onOptions)
+                if (state.mode == CaptureMode.VIDEO && !state.isRecording) {
+                    SpecPill(if (state.dolby) "杜比视界 开" else "杜比视界", onClick = onDolby)
+                }
+            }
         }
         GlassArea(Zone.TR) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

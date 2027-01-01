@@ -238,7 +238,8 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
     fun attachWindow(surface: Surface, width: Int, height: Int) = handler.post {
         val core = egl ?: return@post
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            runCatching { surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
+            // 不再固定 60 Hz：高刷屏按 120 Hz 申请，系统会落到设备实际支持的档位
+            runCatching { surface.setFrameRate(120f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
         }
         window?.let { core.releaseSurface(it) }
         window = runCatching { core.createWindowSurface(surface) }.getOrNull()

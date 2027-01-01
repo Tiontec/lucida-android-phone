@@ -1,7 +1,7 @@
 name: 澄影相机 Android 正式发布
 on:
   push:
-    branches: [android-release, android-4.1.5]
+    branches: [android-release, android-4.1.5, android-4.2.0, android-4.3.0]
   workflow_dispatch:
 permissions:
   contents: read
@@ -84,7 +84,7 @@ jobs:
           grep -q "$version" "$ANDROID_HOME/ndk/$version/source.properties"
           df -h "$ANDROID_HOME"
       - name: 变焦曲线、转盘手势及硬件与数码倍率测试
-        run: ./gradlew --no-daemon --max-workers=3 :core:domain:testDebugUnitTest --tests "*Zoom*" --stacktrace
+        run: ./gradlew --no-daemon --max-workers=3 :core:domain:testDebugUnitTest --tests "*Zoom*" --tests "*MotionPhotoCodecTest" --stacktrace
       - name: 编译非调试安装包
         run: |
           chmod +x gradlew
@@ -123,6 +123,21 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y libegl1 libgl1-mesa-dri libgles2 python3-numpy
           /usr/bin/python3 tools/check_glass.py
+
+      - name: 为未开启自动签名的正式构建准备离线签名包
+        if: github.ref == 'refs/heads/android-release' && (vars.LUCIDA_AUTO_SIGN != 'enabled' || vars.LUCIDA_CERT_SHA256 == '')
+        run: |
+          set -eu
+          mkdir offline
+          cp dist/candidate.apk offline/
+          python3 tools/prepare_signing.py offline
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/android-release' && (vars.LUCIDA_AUTO_SIGN != 'enabled' || vars.LUCIDA_CERT_SHA256 == '')
+        with:
+          name: Lucida-Android-v${{ needs.meta.outputs.version }}-offline-signing
+          path: offline/
+          if-no-files-found: error
+          compression-level: 0
 
   sign:
     env:

@@ -106,6 +106,8 @@ class GpuImageProcessor(
         return out
     }
 
+    override fun supportsHdrPhoto(): Boolean = android.os.Build.VERSION.SDK_INT >= 34
+
     override suspend fun process(input: File, output: File, look: LookState, options: ProcessOptions) {
         val hasCustom3DLut = com.littlekenzy.lumencam.domain.model.ActiveLut3DRegistry.current
             ?.let { it.isValid && it.intensity > 0.001f } == true
@@ -132,8 +134,26 @@ class GpuImageProcessor(
         withContext(Dispatchers.IO) {
             val ready = marked(processed,options)
             if (ready !== processed) processed.recycle()
-            output.outputStream().use { ready.compress(Bitmap.CompressFormat.JPEG, options.jpegQuality.coerceIn(1, 100), it) }
-            ready.recycle()
+            try {
+                fun encode() = output.outputStream().use {
+                    ready.compress(Bitmap.CompressFormat.JPEG, options.jpegQuality.coerceIn(1, 100), it)
+                }
+                if (options.hdr && Build.VERSION.SDK_INT >= 34) {
+                    val encoded = try {
+                        HdrGainmap.attach(ready)
+                        encode()
+                    } catch (e: RuntimeException) {
+                        Log.w("GpuImageProcessor", "HDR encode failed, retrying in SDR", e)
+                        false
+                    }
+                    if (!encoded) {
+                        ready.gainmap = null
+                        check(encode()) { "无法编码照片" }
+                    }
+                } else check(encode()) { "无法编码照片" }
+            } finally {
+                ready.recycle()
+            }
             copyExif(input, output, options.location)
         }
     }

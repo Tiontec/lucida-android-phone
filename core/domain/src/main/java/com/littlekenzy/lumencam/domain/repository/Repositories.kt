@@ -72,6 +72,8 @@ data class ProcessOptions(
     val markOpacity: Int = 85,
     val markScale:Int=100, val markBrand:Int=0, val markRight:Boolean=false,
     val nightBalance:Boolean=false,
+    /** 写成 Ultra HDR（仅设备支持时生效） */
+    val hdr: Boolean = false,
 )
 
 /**
@@ -79,6 +81,9 @@ data class ProcessOptions(
  * to a JPEG and writes a new JPEG with EXIF preserved.
  */
 interface ImageProcessor {
+    /** 本机能否把照片写成 Ultra HDR */
+    fun supportsHdrPhoto(): Boolean = false
+
     suspend fun process(input: File, output: File, look: LookState, options: ProcessOptions)
 
     /** Small preview render used by the editor. */

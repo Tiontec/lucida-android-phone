@@ -29,6 +29,8 @@ import com.littlekenzy.lumencam.domain.model.LookAdjustments
 import com.littlekenzy.lumencam.domain.model.ManualSettings
 import com.littlekenzy.lumencam.domain.model.PhotoRequest
 import com.littlekenzy.lumencam.domain.model.SessionConfig
+import com.littlekenzy.lumencam.domain.model.VideoRange
+import com.littlekenzy.lumencam.domain.camera.RecordingState
 import com.littlekenzy.lumencam.domain.model.StabilizationMode
 import com.littlekenzy.lumencam.domain.model.SuperResZoomMode
 import com.littlekenzy.lumencam.domain.model.TimerMode
@@ -46,6 +48,8 @@ import com.littlekenzy.lumencam.feature.cleanshot.domain.CaptureBurstUseCase
 import com.littlekenzy.lumencam.feature.cleanshot.domain.CleanShotCaptureProgress
 import com.littlekenzy.lumencam.feature.eraser.ml.LiveLensHazeAnalyzer
 import com.littlekenzy.lumencam.feature.lutstudio.data.LutStudioRepository
+import com.littlekenzy.lumencam.feature.lutstudio.domain.ImportLutUseCase
+import com.littlekenzy.lumencam.feature.lutstudio.domain.ParseLutUseCase
 import com.littlekenzy.lumencam.feature.lutstudio.data.UsageRanker
 import com.littlekenzy.lumencam.feature.lutstudio.domain.ApplyLookUseCase
 import com.littlekenzy.lumencam.feature.lutstudio.domain.LookTemplate
@@ -126,6 +130,8 @@ class CameraViewModel @Inject constructor(
     private val lutStudioRepo: LutStudioRepository,
     private val applyLook: ApplyLookUseCase,
     private val trackLutUsage: TrackUsageUseCase,
+    private val parseLut: ParseLutUseCase,
+    private val importLut: ImportLutUseCase,
 ) : ViewModel() {
 
     val renderer = pipelineFactory.createRenderer()
@@ -232,6 +238,7 @@ class CameraViewModel @Inject constructor(
                     } else st.look
                     st.copy(
                         settings = s,
+                        hdr = s.hdrEnabled,
                         look = restoredLook,
                         quality = st.profile?.let { resolveQuality(it, s, flags) } ?: st.quality,
                     )
@@ -254,7 +261,7 @@ class CameraViewModel @Inject constructor(
                     before.settings.saveRawWithJpeg != s.saveRawWithJpeg || before.settings.preferCamera2 != s.preferCamera2 ||
                     before.settings.videoResolution != s.videoResolution || before.settings.videoFps != s.videoFps ||
                     before.settings.stabilization != s.stabilization || before.settings.livePhoto != s.livePhoto ||
-                    before.settings.jpegQuality != s.jpegQuality
+                    before.settings.jpegQuality != s.jpegQuality || before.hdr != s.hdrEnabled
                 ) requestBind()
                 updateLivePhoto()
             }
@@ -399,6 +406,8 @@ class CameraViewModel @Inject constructor(
 
     private fun chooseBackend(st: CameraUiState): CameraBackend {
         val lens = st.lens ?: return CameraBackend.CAMERAX
+        // HDR / 杜比视界录像要用 CameraX 的系统录制器
+        if (st.mode == CaptureMode.VIDEO && (st.dolby || (st.hdr && hdrKey(st) != noHdrVideoConfig))) return CameraBackend.CAMERAX
         // Use Camera2 TEMPLATE_RECORD for ALL Video mode recording (both 30 fps and 60 fps,
         // 1080p and 4K) so toggling 30 <-> 60 fps never tears down Camera2 <-> CameraX and
         // CONTROL_AE_TARGET_FPS_RANGE locks cleanly to [30, 30] or [60, 60] without OEM CameraX
@@ -434,11 +443,17 @@ class CameraViewModel @Inject constructor(
             hdr = st.hdr,
             livePhoto = st.mode == CaptureMode.PHOTO && st.settings.livePhoto,
             jpegQuality = st.settings.jpegQuality,
+            videoRange = when {
+                st.mode != CaptureMode.VIDEO -> VideoRange.SDR
+                st.dolby -> VideoRange.DOLBY_VISION
+                st.hdr && hdrKey(st) != noHdrVideoConfig -> VideoRange.HLG
+                else -> VideoRange.SDR
+            },
         )
     }
 
     private suspend fun bindSession() = sessionMutex.withLock {
-        if (!started) return@withLock
+        if (!started || _state.value.isRecording) return@withLock
         val st = _state.value
         val config = buildConfig(st) ?: return@withLock
         val backend = chooseBackend(st)
@@ -477,6 +492,17 @@ class CameraViewModel @Inject constructor(
         c.setManualSettings(st.manual)
         c.start(config, renderer)
         lastBound = config
+        if (config.videoRange != VideoRange.SDR && (!c.nativeHdrVideo || c.state.value is CameraSessionState.Error)) {
+            if (config.videoRange == VideoRange.DOLBY_VISION) {
+                _state.update { it.copy(dolby = false) }
+                showMessage("本机相机不支持杜比视界录制")
+                requestBind()
+            } else {
+                noHdrVideoConfig = hdrKey(st)
+                showMessage("此镜头或当前规格不支持 HDR，改用普通录像")
+                requestBind()
+            }
+        }
         _state.update { it.copy(backend = backend, aeAfLocked = false, focusPoint = null) }
         if (c.state.value is CameraSessionState.Ready) {
             val split = ZoomMath.split(_state.value.zoom, _state.value.caps?.zoomRange, _state.value.settings.force100xZoom)
@@ -704,9 +730,17 @@ class CameraViewModel @Inject constructor(
     }
 
     fun onToggleHdr() {
+        if (_state.value.isRecording || _state.value.capturing) return
         val next = !_state.value.hdr
-        _state.update { it.copy(hdr = next) }
+        if (next) noHdrVideoConfig = null
+        _state.update { it.copy(hdr = next, settings = it.settings.copy(hdrEnabled = next)) }
         viewModelScope.launch { settingsRepo.update { it.copy(hdrEnabled = next) } }
+        requestBind()
+    }
+
+    fun onToggleDolby() {
+        if (_state.value.isRecording) return
+        _state.update { it.copy(dolby = !it.dolby) }
         requestBind()
     }
 
@@ -1140,11 +1174,22 @@ class CameraViewModel @Inject constructor(
     private fun startRecording() = viewModelScope.launch {
         // If user tapped 30/60 fps and immediately hit Record, wait for any in-flight camera
         // rebind to finish so the sensor AE FPS matches the requested recording FPS.
-        val initialTargetFps = _state.value.requestedVideoRate()
-        if (_state.value.mode == CaptureMode.VIDEO && (lastBound?.targetFps != initialTargetFps || lastBound?.videoResolution != _state.value.settings.videoResolution || lastBound?.aspect != _state.value.aspect)) {
+        if (finishingRecording || _state.value.isRecording) return@launch
+        // Wait for any pending HDR / Dolby switch and its fallback, not only FPS changes.
+        fun matchesVideoConfig(st: CameraUiState) =
+            lastBound?.copy(flash = FlashMode.OFF) == buildConfig(st)?.copy(flash = FlashMode.OFF)
+        for (attempt in 1..3) {
+            val current = _state.value
+            if (current.mode != CaptureMode.VIDEO || matchesVideoConfig(current)) break
             bindSession()
         }
         val st = _state.value
+        if (!started || !st.mode.isVideo || st.isRecording || finishingRecording) return@launch
+        if (st.mode == CaptureMode.VIDEO && (!matchesVideoConfig(st) ||
+                controller?.state?.value !is CameraSessionState.Ready)) {
+            showMessage("正在切换录像规格，请稍后重试")
+            return@launch
+        }
         val (w, h) = renderer.sceneSize
         if (w == 0 || h == 0) {
             showMessage("相机仍在启动")
@@ -1167,6 +1212,18 @@ class CameraViewModel @Inject constructor(
         val file = File(context.cacheDir, "rec_${System.currentTimeMillis()}.mp4")
         live.disarm()
         _state.update { it.copy(liveArmed = false) }
+        val native = controller?.takeIf { st.mode == CaptureMode.VIDEO && it.nativeHdrVideo }
+        if (native != null) {
+            val audio = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (runCatching { native.startNativeRecording(file, audio, deviceOrientation) }.getOrDefault(false)) {
+                nativeRecorder = native
+                recordingStartMs = System.currentTimeMillis()
+                startNativeTicker()
+                _events.tryEmit(CameraEvent.RecordStartFeedback)
+                showMessage(if (st.dolby) "杜比视界录制中，滤镜不写入成片" else "HDR 录制中，滤镜不写入成片")
+            } else showMessage("无法开始 HDR 录像")
+            return@launch
+        }
         try {
             recorder.start(
                 RecordingSpec(
@@ -1198,20 +1255,74 @@ class CameraViewModel @Inject constructor(
         updateLivePhoto()
     }
 
+    private fun hdrKey(st: CameraUiState) =
+        Triple(st.lens?.cameraId, st.settings.videoResolution, st.requestedVideoRate())
+    private var noHdrVideoConfig: Triple<String?, VideoResolution, Int>? = null
+    private var finishingRecording = false
+    private var nativeRecorder: CameraController? = null
+    private var nativeTicker: Job? = null
+
+    private fun publishRecording(rs: RecordingState) {
+        RecordingGuard.isRecordingVideo = rs is RecordingState.Recording
+        _state.update { it.copy(recording = rs) }
+    }
+
+    private fun startNativeTicker() {
+        nativeTicker?.cancel()
+        publishRecording(RecordingState.Recording(0L))
+        nativeTicker = viewModelScope.launch {
+            var elapsed = 0L
+            while (true) {
+                delay(500)
+                if (nativeRecorder?.nativeRecordingFinished == true) {
+                    stopRecording()
+                    break
+                }
+                val rs = _state.value.recording as? RecordingState.Recording ?: break
+                if (!rs.paused) {
+                    elapsed += 500
+                    publishRecording(RecordingState.Recording(elapsed))
+                }
+            }
+        }
+    }
+
     private suspend fun finishRecording() {
-        val file = runCatching { recorder.stop() }.getOrNull()
+        if (finishingRecording) return
+        finishingRecording = true
+        val timestampMs = recordingStartMs
+        try {
+            finishAndSaveRecording(timestampMs)
+        } finally {
+            finishingRecording = false
+            if (started && _state.value.mode == CaptureMode.VIDEO) requestBind()
+        }
+    }
+
+    private suspend fun finishAndSaveRecording(timestampMs: Long) {
+        val native = nativeRecorder
+        val file = if (native != null) {
+            nativeRecorder = null
+            nativeTicker?.cancel()
+            publishRecording(RecordingState.Idle)
+            runCatching { native.stopNativeRecording() }.getOrNull()
+        } else runCatching { recorder.stop() }.getOrNull()
         if (file == null) {
             showMessage("录制内容为空")
             return
         }
-        runCatching { saveVideo(file, recordingStartMs) }
+        runCatching { saveVideo(file, timestampMs) }
             .onFailure { showMessage("无法保存视频：${it.message}") }
     }
 
     fun onPauseResumeRecording() {
         val rs = _state.value.recording
         if (rs is com.littlekenzy.lumencam.domain.camera.RecordingState.Recording) {
-            if (rs.paused) recorder.resume() else recorder.pause()
+            val native = nativeRecorder
+            if (native != null) {
+                native.pauseNativeRecording(!rs.paused)
+                publishRecording(rs.copy(paused = !rs.paused))
+            } else if (rs.paused) recorder.resume() else recorder.pause()
         }
     }
 
@@ -1275,6 +1386,21 @@ class CameraViewModel @Inject constructor(
     }
 
     // ------------------------------------------------------------------- helpers
+
+    /** LUT 快捷条 */
+    val quickLuts = lutStudioRepo.luts
+
+    fun onImportLutUri(uri: android.net.Uri) = viewModelScope.launch {
+        val summary = runCatching { importLut(parseLut.parseUri(uri)) }.getOrNull()
+        showMessage(
+            when {
+                summary == null -> "LUT 导入失败"
+                summary.importedCount > 0 -> "已导入 ${summary.importedCount} 个 LUT"
+                summary.duplicateCount > 0 -> "这个 LUT 已经导入过"
+                else -> "没有识别到可用的 LUT 文件"
+            },
+        )
+    }
 
     private fun showMessage(msg: String) {
         _state.update { it.copy(message = msg) }

@@ -456,7 +456,8 @@ class CaptureSuperResZoomUseCase(
         val needsZoomOrUpscale = digitalZoomCrop > 1.001f || minOutputLongEdge > 0
 
         val finalJpeg: File
-        if (settings.captureMark != 0 || !effectiveLook.isIdentity || hasCustom3DLut || mirror || needsCrop || needsZoomOrUpscale) {
+        val wantHdr = settings.hdrEnabled && processor.supportsHdrPhoto()
+        if (wantHdr || settings.captureMark != 0 || !effectiveLook.isIdentity || hasCustom3DLut || mirror || needsCrop || needsZoomOrUpscale) {
             finalJpeg = File(context.cacheDir, "$baseName.jpg")
             processor.process(
                 input = sourceJpeg,
@@ -471,6 +472,7 @@ class CaptureSuperResZoomUseCase(
                     mirror = mirror,
                     captureMark = settings.captureMark, markOpacity = settings.markOpacity,
                     location = geo,
+                    hdr = wantHdr,
                 ),
             )
             if (deleteSourceAfter) sourceJpeg.delete()

@@ -138,6 +138,8 @@ fun GalleryScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
+    val display by vm.displayPreferences.state.collectAsStateWithLifecycle()
+    AlbumPhotoWindow(display.hdr && state.items.isNotEmpty())
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     fun hasFullAccess() = Permissions.READ_MEDIA
@@ -232,7 +234,8 @@ fun GalleryScreen(
     var columns by rememberSaveable { mutableStateOf(4) }
     LifecycleResumeEffect(vm) {
         val next = hasFullAccess()
-        if (hasReadAccess != next) vm.refresh()
+        // A limited library can change in system settings without changing its grant bit.
+        if (hasReadAccess != next || !next) vm.refresh()
         hasReadAccess = next
         onPauseOrDispose { }
     }
@@ -308,7 +311,7 @@ fun GalleryScreen(
     Box(Modifier.fillMaxSize().background(Color.Black)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         PhotoGlassHost(
-            enabled = state.groups.isNotEmpty(),
+            enabled = display.glass && state.groups.isNotEmpty(),
             recordForDock = true,
             background = Color.Black,
             photos = { recording ->
@@ -438,6 +441,10 @@ fun GalleryScreen(
                         Text(if (returnTab == 1) "‹ 精选集" else "‹ 搜索",color=ChengyingUi.Accent)
                     }
                 } else GlassIconButton(Icons.Rounded.KeyboardArrowDown,"返回",{ leave() },overGpuGlass=false,tint=Color.White)
+                if (!selecting && returnTab == 0) {
+                    Spacer(Modifier.width(4.dp))
+                    AlbumSettingsButton(display, vm.displayPreferences::save)
+                }
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f).clickable(enabled=!selecting && tab==0) {
                     sourceMenu = true
