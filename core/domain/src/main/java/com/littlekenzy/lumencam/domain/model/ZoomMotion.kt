@@ -35,9 +35,7 @@ class ZoomMotion(lower: Double, upper: Double, initial: Double) {
 
     fun advance(seconds: Double) {
         if (seconds <= 0 || !seconds.isFinite() || !moving) return
-        // After a slow sensor hand-off never try to recover a 75 ms UI stall in one
-        // ultra-wide frame. Match the camera budget used on iOS, including 24 fps video.
-        val dt = min(seconds, if (low < 1.0 && min(camera, target) < 1.12) 1.0 / 24 else .075)
+        val dt = min(seconds, .075)
         val steps = max(1, ceil(dt * 240).toInt())
         val h = dt / steps
         repeat(steps) {
@@ -79,20 +77,13 @@ class ZoomMotion(lower: Double, upper: Double, initial: Double) {
             residual = slow + fast
             speed = a * slow + b * fast
         }
-        val normalRate = if (tracking) 18.0 else 10.5
-        // Preserve the calibrated long 0.5×↔3× taps; they only spend a few samples here.
-        val rate = if (tracking && low < 1.0) wideRate(camera) else normalRate
+        val rate = if (tracking) 18.0 else 10.5
         val factor = exp(rate * dt)
         val next = (goal - residual).coerceIn(min(camera, goal), max(camera, goal))
         val limited = next.coerceIn(camera / factor, camera * factor)
         velocity = if (next == limited) speed else (if (gap > 0) rate else -rate) * limited
         camera = limited.coerceIn(low, high)
     }
-}
-
-internal fun wideRate(zoom: Double): Double {
-    val t = ((zoom - 1.12) / .38).coerceIn(0.0, 1.0)
-    return 3.2 + (18.0 - 3.2) * t * t * (3 - 2 * t)
 }
 
 /** Screen travel is measured along the arc, positive to zoom in. Times are monotonic seconds. */
@@ -122,14 +113,8 @@ class ZoomGesture(
         position = (position + delta).coerceIn(low - .18, high + .18)
         val stop = stops.firstOrNull { abs(it - x) < .04 } ?: return exp(x)
         val d = x - stop
-        // A wide magnetic well around 1× causes a visible pause just as the logical
-        // camera changes sensors. Keep the original snap on release and at other stops.
-        val handoff = low < 0 && abs(stop) < 1e-6
-        val width = if (handoff) .018 else .04
-        if (abs(d) >= width) return exp(x)
-        val t = abs(d) / width
-        val weight = if (handoff) .35 else .75
-        return exp(stop + d * (1 - weight * (1 - t) * (1 - t)))
+        val t = abs(d) / .04
+        return exp(stop + d * (1 - .75 * (1 - t) * (1 - t)))
     }
 
     fun released(time: Double, cancelled: Boolean): Double {

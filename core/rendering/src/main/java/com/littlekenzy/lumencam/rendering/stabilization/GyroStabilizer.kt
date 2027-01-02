@@ -44,8 +44,21 @@ class GyroStabilizer(context: Context) : SensorEventListener {
 
     val isAvailable: Boolean get() = gyro != null
 
-    /** Action-grade crop margin (~10.9% border per side). */
-    val cropMargin = 1.28f
+    /** Keep standard EIS untouched. Reserve more real travel for walking and running. */
+    @Volatile private var action = false
+    val cropMargin: Float get() = if (action) ACTION_MARGIN else STANDARD_MARGIN
+    @Volatile private var cleanInput: (() -> Boolean)? = null
+    @Volatile private var renderedAt = Long.MIN_VALUE
+    val hasActionFrame: Boolean
+        get() {
+            val last = renderedAt
+            return action && last != Long.MIN_VALUE && System.nanoTime() - last in 0L..500_000_000L
+        }
+
+    /** Called after the shared preview/encoder scene has been drawn, not on sensor registration. */
+    internal fun onRenderedFrame() {
+        if (action) renderedAt = System.nanoTime()
+    }
 
     @Volatile var focalOverWidth = 0.85f
     @Volatile var focalOverHeight = 0.85f
@@ -71,10 +84,14 @@ class GyroStabilizer(context: Context) : SensorEventListener {
     private val scratchLast = FloatArray(3)
     private var lastTs = 0L
 
-    fun start(): Boolean {
+    fun start(actionInput: (() -> Boolean)? = null): Boolean {
         if (gyro == null) return false
-        if (thread != null) return true
+        val enhanced = actionInput != null
+        if (thread != null && !enhanced && !action) return true
+        if (thread != null) stop()
         reset()
+        action = enhanced
+        cleanInput = actionInput
         val t = HandlerThread("LumenGyro", Process.THREAD_PRIORITY_URGENT_AUDIO).also { it.start() }
         thread = t
         val ok = try {
@@ -94,11 +111,14 @@ class GyroStabilizer(context: Context) : SensorEventListener {
         sensorManager.unregisterListener(this)
         thread?.quitSafely()
         thread = null
+        action = false
+        cleanInput = null
         reset()
     }
 
     private fun reset() = synchronized(lock) {
         core.reset()
+        renderedAt = Long.MIN_VALUE
         lastTs = 0L
         head = 0
         count = 0
@@ -140,6 +160,7 @@ class GyroStabilizer(context: Context) : SensorEventListener {
             dt = dt,
             maxPitchRad = maxPitchRad,
             maxYawRad = maxYawRad,
+            action = action,
         )
 
         synchronized(lock) {
@@ -180,13 +201,27 @@ class GyroStabilizer(context: Context) : SensorEventListener {
         outFirstRow: FloatArray,
         outLastRow: FloatArray,
         bufferAspect: Float = 9f / 16f,
-    ) {
+    ): Boolean {
         val first = alignTimestampToBoottime(frameTimestampNs) + exposureTimeNs / 2L
+        if (action) {
+            val valid = cleanInput?.invoke() == true && synchronized(lock) {
+                count >= 3 && usableSample(
+                    tsHistory[(head - 1 + historySize) % historySize], first,
+                    SystemClock.elapsedRealtimeNanos()
+                )
+            }
+            if (!valid) {
+                outFirstRow.fill(0f)
+                outLastRow.fill(0f)
+                return false
+            }
+        }
         val last = first + readoutSkewNs
         sampleCorrection(first, scratchFirst)
         sampleCorrection(last, scratchLast)
         toUv(scratchFirst, displayRotationDeg, bufferAspect, outFirstRow)
         toUv(scratchLast, displayRotationDeg, bufferAspect, outLastRow)
+        return true
     }
 
     private fun sampleCorrection(targetTs: Long, c: FloatArray) {
@@ -332,6 +367,11 @@ class GyroStabilizer(context: Context) : SensorEventListener {
     }
 
     companion object {
+        internal const val STANDARD_MARGIN = 1.28f
+        internal const val ACTION_MARGIN = 1.40f
+        internal fun usableSample(sensorTs: Long, frameTs: Long, now: Long): Boolean =
+            now - sensorTs in 0L..100_000_000L && abs(sensorTs - frameTs) <= 150_000_000L
+
         internal const val MAX_ROLL_RAD = 5.0 * PI / 180.0
         /** ±8 ms Hann de-noise window: removes MEMS sample noise, keeps >98% of 10 Hz tremor correction. */
         internal const val HANN_HALF_WINDOW_NS = 8_000_000L
@@ -429,6 +469,7 @@ internal class GimbalFilterCore {
         maxPitchRad: Double = 0.11,
         maxYawRad: Double = 0.11,
         maxRollRad: Double = GyroStabilizer.MAX_ROLL_RAD,
+        action: Boolean = false,
     ): DoubleArray {
         // Track slow zero-rate gyro bias while the phone is nearly still.
         if (abs(rx) < 0.030 && abs(ry) < 0.030 && abs(rz) < 0.030) {
@@ -469,8 +510,12 @@ internal class GimbalFilterCore {
         )
 
         // 3. Smoothly adapted time constant (no hard switches -> no visible jolts).
-        val panFactor = smoothstep(0.18, 0.60, sustainedPanSpeed)
-        var tau = tauLockSec + (tauPanSec - tauLockSec) * panFactor
+        // Reject more of the alternating gait signal before following a deliberate pan.
+        // The margin safety net below stays active for both profiles.
+        val panFactor = if (action) smoothstep(0.26, 0.75, sustainedPanSpeed)
+            else smoothstep(0.18, 0.60, sustainedPanSpeed)
+        val lockTime = if (action) 2.8 else tauLockSec
+        var tau = lockTime + (tauPanSec - lockTime) * panFactor
         val marginFactor = smoothstep(0.55, 1.0, marginUse)
         tau += (minOf(tau, tauMarginSec) - tau) * marginFactor
         val alpha = 1.0 - exp(-dt / (tau / 3.0))

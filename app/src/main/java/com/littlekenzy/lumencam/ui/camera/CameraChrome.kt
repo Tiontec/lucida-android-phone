@@ -1,7 +1,8 @@
 package com.littlekenzy.lumencam.ui.camera
 
 import androidx.compose.foundation.background
-import kotlin.math.roundToInt
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.offset
 import com.littlekenzy.lumencam.domain.model.ZoomArc
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,7 +99,6 @@ fun ZoomTicksBar(
     onZoomTo: (Float) -> Unit,
     onToggleSlider: () -> Unit,
     modifier: Modifier = Modifier,
-    dialZoom: Float = zoom,
 ) {
     val stops = remember(minZoom, maxZoom) { ZoomArc.stops(minZoom, maxZoom) }
     // Give every stop a visible tap target. Horizontal travel is reserved for the wheel.
@@ -108,22 +109,27 @@ fun ZoomTicksBar(
         contentAlignment = Alignment.CenterStart,
     ) {
         val cell = maxWidth / stops.size
-        val selected = zoomSlot(stops, zoom).roundToInt()
+        val selected = stops.indexOfLast { zoom >= it - .001f }.coerceAtLeast(0)
         val activeWidth = minOf(42.dp, cell)
-        // The dial is already animated. A second spring on a discrete index used to
-        // move the marker all the way to 0.5× as soon as the lens went below 1×.
-        val position = cell * zoomSlot(stops, dialZoom) + (cell - activeWidth) / 2
+        val position by animateDpAsState(
+            cell * selected + (cell - activeWidth) / 2,
+            animationSpec = spring(dampingRatio = 1f, stiffness = 320f),
+            label = "变焦选中档位",
+        )
         Box(Modifier.offset(x = position).width(activeWidth).height(38.dp)
             .background(Color(0xE6222224), CircleShape))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             stops.forEachIndexed { index, stop ->
                 val active = index == selected
+                // Between the two wide lenses the first chip still needs to reach the
+                // actual minimum. Only a second tap on that endpoint opens the slider.
+                val toggle = active && (stop >= 1f || zoom <= stop + .001f)
                 val label = formatZoom(if (active) zoom else stop)
                 val short = if (cell < 36.dp || !active) label.removeSuffix("×") else label
                 Box(
                     Modifier.weight(1f).height(52.dp)
-                        .clickable { if (active) onToggleSlider() else onZoomTo(stop) }
-                        .semantics { contentDescription = if (active) "当前 $label，点按展开滑条，长按打开转盘" else "变焦到 $label" },
+                        .clickable { if (toggle) onToggleSlider() else onZoomTo(stop) }
+                        .semantics { contentDescription = if (toggle) "当前 $label，点按展开滑条，长按打开转盘" else "变焦到 ${formatZoom(stop)}" },
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.material3.Text(

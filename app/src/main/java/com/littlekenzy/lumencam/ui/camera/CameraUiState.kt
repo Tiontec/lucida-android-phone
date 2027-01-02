@@ -11,7 +11,10 @@ import com.littlekenzy.lumencam.domain.model.CaptureMode
 import com.littlekenzy.lumencam.domain.model.DeviceProfile
 import com.littlekenzy.lumencam.domain.model.DeviceTier
 import com.littlekenzy.lumencam.domain.model.FlashMode
+import com.littlekenzy.lumencam.domain.model.FloatSpan
+import com.littlekenzy.lumencam.domain.model.HybridZoomSplit
 import com.littlekenzy.lumencam.domain.model.LensFacing
+import com.littlekenzy.lumencam.domain.model.LensKind
 import com.littlekenzy.lumencam.domain.model.LookState
 import com.littlekenzy.lumencam.domain.model.ManualSettings
 import com.littlekenzy.lumencam.domain.model.MediaItem
@@ -44,6 +47,7 @@ data class CameraUiState(
     val hdr: Boolean = false,
     val dolby: Boolean = false,
     val zoom: Float = 1f,
+    val unavailableUltraId: String? = null,
     // Transient wheel feedback only. Capture, stabilization and rendering use zoom.
     val zoomSelection: Float? = null,
     val zoomDial: Float? = null,
@@ -103,13 +107,18 @@ data class CameraUiState(
     val lensesForFacing: List<CameraLens>
         get() = profile?.lenses?.filter { it.facing == (lens?.facing ?: LensFacing.BACK) }.orEmpty()
     val canFlip: Boolean get() = profile?.let { p -> p.backLenses.isNotEmpty() && p.frontLenses.isNotEmpty() } == true
-    val ready: Boolean get() = session is CameraSessionState.Ready
-    val minZoom: Float get() = caps?.zoomRange?.lower ?: 1f
-    val maxZoom: Float get() = ZoomMath.effectiveMaxZoom(caps?.zoomRange, settings.force100xZoom)
-    val hardwareZoom: Float
-        get() = ZoomMath.split(zoom, caps?.zoomRange, settings.force100xZoom).hardwareZoom
-    val extraDigitalZoom: Float
-        get() = ZoomMath.split(zoom, caps?.zoomRange, settings.force100xZoom).extraDigitalZoom
+    val ready: Boolean get() = session is CameraSessionState.Ready && (lens == null || lens.cameraId == session.cameraId)
+
+    // Some phones publish the ultra-wide as another camera with *native* zoom 1.
+    // Keep the wheel in main-camera units across that physical handoff. Logical
+    // cameras always go straight through their own zoom range, with no rebind.
+    internal val widePair: WidePair? = standaloneWidePair()
+    val minZoom: Float get() = widePair?.minimum ?: caps?.zoomRange?.lower ?: 1f
+    val maxZoom: Float get() = widePair?.maximum ?: ZoomMath.effectiveMaxZoom(caps?.zoomRange, settings.force100xZoom)
+    internal fun splitZoom(requested: Float): HybridZoomSplit =
+        widePair?.split(requested) ?: ZoomMath.split(requested, caps?.zoomRange, settings.force100xZoom)
+    val hardwareZoom: Float get() = splitZoom(zoom).hardwareZoom
+    val extraDigitalZoom: Float get() = splitZoom(zoom).extraDigitalZoom
     val effectiveDigitalZoom: Float
         get() = SuperResBudget.computeEffectiveDigitalZoom(zoom, lens, lensesForFacing)
     val superResZoomArmed: Boolean
@@ -133,6 +142,62 @@ data class CameraUiState(
 }
 
 
+internal class WidePair(
+    val main: CameraLens,
+    val ultra: CameraLens,
+    private val mainRange: FloatSpan,
+    private val ultraRange: FloatSpan,
+    private val force100x: Boolean,
+    private val lockedCamera: String?,
+) {
+    val scale = ultra.equivalentFocalMm / main.equivalentFocalMm
+    val minimum = if (lockedCamera == main.cameraId) 1f else scale
+    val maximum = if (lockedCamera == ultra.cameraId && !force100x) ultraRange.upper * scale
+        else ZoomMath.effectiveMaxZoom(mainRange, force100x)
+
+    fun lensAt(display: Float) = if (lockedCamera == ultra.cameraId ||
+        (lockedCamera == null && display < 1f)) ultra else main
+
+    fun split(requested: Float): HybridZoomSplit {
+        val display = requested.coerceIn(minimum, maximum)
+        if (lensAt(display) == main) return ZoomMath.split(display, mainRange, force100x)
+        val native = display / scale
+        val hardware = ultraRange.clamp(native)
+        return HybridZoomSplit(display, hardware, (native / hardware).coerceAtLeast(1f))
+    }
+}
+
+private fun CameraUiState.standaloneWidePair(): WidePair? {
+    val p = profile ?: return null
+    val current = lens ?: return null
+    if (current.facing != LensFacing.BACK || caps == null || caps.zoomRange.lower < 1f) return null
+    val main = p.defaultLens?.takeIf { it.kind == LensKind.WIDE } ?: return null
+    val mainCaps = p.capabilitiesFor(main) ?: return null
+    if (mainCaps.zoomRange.lower < 1f) return null
+    val ultra = p.lenses.firstOrNull { it.kind == LensKind.ULTRA_WIDE && it.facing == LensFacing.BACK &&
+        it.cameraId != main.cameraId && it.cameraId != unavailableUltraId } ?: return null
+    if (current.cameraId != main.cameraId && current.cameraId != ultra.cameraId) return null
+    val scale = ultra.equivalentFocalMm / main.equivalentFocalMm
+    if (scale !in .1f..0.95f) return null
+    val uc = p.capabilitiesFor(ultra) ?: return null
+    if (mode == CaptureMode.PRO && !uc.supportsManualExposure &&
+        !uc.supportsManualFocus && !uc.supportsExposureCompensation) return null
+    if (mode == CaptureMode.SLOW_MOTION && uc.maxAeFps < 60) return null
+    return WidePair(main, ultra, mainCaps.zoomRange, uc.zoomRange, settings.force100xZoom,
+        if (videoBusy || capturing) current.cameraId else null)
+}
+
+internal fun CameraUiState.withBoundMinZoom(minimum: Float?): CameraUiState {
+    val active = caps ?: return this
+    val original = profile?.capabilitiesFor(lens) ?: return this
+    if (original.facing != LensFacing.BACK || original.zoomRange.lower >= 1f) return this
+    val lower = minimum?.takeIf { it > 0f && it <= 1f } ?: original.zoomRange.lower
+    if (active.zoomRange.lower == lower) return this
+    val updated = active.copy(zoomRange = active.zoomRange.copy(lower = lower))
+    val target = if (zoom < lower && lower == 1f) profile.defaultLens else lens
+    return copy(caps = updated, lens = target, zoom = zoom.coerceAtLeast(lower))
+}
+
 internal fun supportsFrameRate(caps: CameraCapabilities?, fps: Int): Boolean = when (fps) {
     24 -> caps == null || caps.aeFpsRanges.isEmpty() || caps.aeFpsRanges.any { it.upper == 24 }
     60 -> caps == null || caps.supports60Fps || (caps.supportsHighSpeed && caps.maxHighSpeedFps >= 60)
@@ -149,6 +214,10 @@ internal fun SessionConfig?.matchesStream(other: SessionConfig?): Boolean =
 
 internal fun CameraUiState.actionModeRequested() = mode == CaptureMode.VIDEO && actionRequested
 
+/** Only a rear camera fixed to the phone shares the gyroscope's coordinate system. */
+internal fun CameraUiState.canUseActionGyro(range: VideoRange?, available: Boolean) =
+    mode == CaptureMode.VIDEO && range == VideoRange.SDR && available && lens?.facing == LensFacing.BACK
+
 /** HDR/Dolby video goes straight to the native recorder and bypasses the GL stabilizer. */
 internal fun useGyroForVideo(
     mode: CaptureMode,
@@ -158,11 +227,3 @@ internal fun useGyroForVideo(
     nativeAction: Boolean,
 ): Boolean = mode.isVideo && range == VideoRange.SDR && !nativeAction &&
     (preference == StabilizationMode.GYRO_EIS || (mode == CaptureMode.VIDEO && actionRequested))
-
-/** Continuous position on the equally spaced shortcut labels, using the wheel's log scale. */
-internal fun zoomSlot(stops: List<Float>, zoom: Float): Float {
-    if (stops.size < 2 || !zoom.isFinite() || zoom <= stops.first()) return 0f
-    val lower = stops.indexOfLast { it <= zoom }
-    if (lower == stops.lastIndex) return lower.toFloat()
-    return lower + ZoomMath.zoomToLogFraction(zoom, stops[lower], stops[lower + 1])
-}

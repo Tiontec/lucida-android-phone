@@ -798,7 +798,10 @@ private fun BottomControls(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         state.profile?.lenses.orEmpty().filter { it.facing == state.lens?.facing }.forEach { lens ->
-                            if ((!state.isRecording || lens.cameraId == state.lens?.cameraId) &&
+                            if ((lens.cameraId != state.lens?.cameraId || lens.zoomRatio >= minZoom) &&
+                                lens != state.widePair?.main && lens != state.widePair?.ultra &&
+                                lens.cameraId != state.unavailableUltraId &&
+                                (!state.videoBusy || lens.cameraId == state.lens?.cameraId) &&
                                 (lens.cameraId != state.lens?.cameraId || quickStops.none { abs(it-lens.zoomRatio)<.01f })) {
                                 GlassChip(text="镜头 ${lens.label}×",selected=false,onClick={ vm.onLensSelected(lens) },overGpuGlass=true)
                             }
@@ -819,7 +822,7 @@ private fun BottomControls(
         }
 
         if (maxZoom > minZoom + .05f) {
-            androidx.compose.runtime.key(state.lens?.cameraId, state.mode, minZoom, maxZoom) {
+            androidx.compose.runtime.key(state.widePair?.main?.cameraId ?: state.lens?.cameraId, state.mode, minZoom, maxZoom) {
                 ZoomWheel(vm, state, reduceMotion)
             }
         }

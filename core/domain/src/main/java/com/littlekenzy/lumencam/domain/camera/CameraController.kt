@@ -38,6 +38,9 @@ interface CameraController {
     /** Captures a still. Throws [CameraOperationException] with a user-readable message on failure. */
     suspend fun capturePhoto(request: PhotoRequest): CapturedPhoto
 
+    /** A bound session can expose a different ultra-wide limit than CameraCharacteristics. */
+    val boundMinZoom: Float? get() = null
+
     fun setZoomRatio(ratio: Float)
 
     /**
@@ -61,7 +64,7 @@ interface CameraController {
 
     /** 当前会话由系统录制器直接编码 HDR / 杜比视界（不经过滤镜管线） */
     val nativeHdrVideo: Boolean get() = false
-    /** Native action stabilization was requested for the bound stream and has not been rejected. */
+    /** Recent capture results match the requested action path (PREVIEW or clean gyro input). */
     val actionStabilization: Boolean get() = false
     val nativeRecordingFinished: Boolean get() = false
     fun startNativeRecording(file: java.io.File, audio: Boolean, orientationDegrees: Int): Boolean = false

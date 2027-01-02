@@ -162,6 +162,7 @@ class CameraViewModel @Inject constructor(
     private val sessionMutex = Mutex()
     private val bindRequests = Channel<Unit>(Channel.CONFLATED)
     private var lastBound: SessionConfig? = null
+    private var actionMonitor: Job? = null
     private var started = false
     private var deviceOrientation = 0
     private var displayRotation = Surface.ROTATION_0
@@ -250,7 +251,7 @@ class CameraViewModel @Inject constructor(
                 renderer.setGlassReflectivity(s.glassReflectivity)
                 renderer.setGlassOpacity(s.glassOpacity, s.adaptiveGlass)
                 if (before.settings.force100xZoom != s.force100xZoom && !s.force100xZoom) {
-                    val split = ZoomMath.split(after.zoom, after.caps?.zoomRange, force100x = false)
+                    val split = after.splitZoom(after.zoom)
                     if (split.displayZoom != after.zoom) {
                         _state.update { it.copy(zoom = split.displayZoom) }
                     }
@@ -366,6 +367,7 @@ class CameraViewModel @Inject constructor(
         cleanShotJob?.cancel()
         quickEraseJob?.cancel()
         timerJob?.cancel()
+        actionMonitor?.cancel()
         if (lookPersistJob?.isActive == true) persistLookDebounced(delayMs = 0L)
         _state.update { it.copy(countdown = null, burstCount = 0, cleanShotProgress = CleanShotCaptureProgress(), quickEraseUri = null) }
         viewModelScope.launch {
@@ -430,6 +432,12 @@ class CameraViewModel @Inject constructor(
             CaptureMode.SLOW_MOTION -> caps?.maxAeFps ?: 30
             else -> 30
         }
+        val range = when {
+            st.mode != CaptureMode.VIDEO -> VideoRange.SDR
+            st.dolby -> VideoRange.DOLBY_VISION
+            st.hdr && hdrKey(st) != noHdrVideoConfig -> VideoRange.HLG
+            else -> VideoRange.SDR
+        }
         return SessionConfig(
             // A logical lens's label is an anchor (e.g. 0.5×), not the live ratio (e.g. 0.86×).
             lens = lens.copy(zoomRatio = st.hardwareZoom),
@@ -446,12 +454,8 @@ class CameraViewModel @Inject constructor(
             hdr = st.hdr,
             livePhoto = st.mode == CaptureMode.PHOTO && st.settings.livePhoto,
             jpegQuality = st.settings.jpegQuality,
-            videoRange = when {
-                st.mode != CaptureMode.VIDEO -> VideoRange.SDR
-                st.dolby -> VideoRange.DOLBY_VISION
-                st.hdr && hdrKey(st) != noHdrVideoConfig -> VideoRange.HLG
-                else -> VideoRange.SDR
-            },
+            videoRange = range,
+            gyroAction = st.actionModeRequested() && st.canUseActionGyro(range, flags.gyroEis && stabilizer.isAvailable),
         )
     }
 
@@ -466,6 +470,12 @@ class CameraViewModel @Inject constructor(
             current != null && current.state.value is CameraSessionState.Ready
         ) return@withLock
 
+        actionMonitor?.cancel()
+        if (st.actionActive) _state.update { it.copy(actionActive = false) }
+        if (lastBound?.gyroAction == true) {
+            renderer.setStabilizer(null)
+            stabilizer.stop()
+        }
         if (!sameBackend) {
             current?.stop()
             controllerJobs.forEach { it.cancel() }
@@ -500,6 +510,9 @@ class CameraViewModel @Inject constructor(
         c.setManualSettings(st.manual)
         c.start(config, renderer)
         lastBound = config
+        // A quick reversal can select the other ID before this asynchronous open
+        // finishes. Never send the new lens's native ratio to the old stream.
+        if (_state.value.lens?.cameraId != config.lens.cameraId) return@withLock
         if (config.actionMode && c.state.value is CameraSessionState.Error && _state.value.actionModeRequested()) {
             rejectActionMode()
             return@withLock
@@ -516,9 +529,27 @@ class CameraViewModel @Inject constructor(
             }
             return@withLock
         }
+        val pair = st.widePair
+        if (c.state.value is CameraSessionState.Error && pair != null && config.lens.cameraId == pair.ultra.cameraId) {
+            cancelZoom()
+            val mainCaps = st.profile?.capabilitiesFor(pair.main)
+            _state.update { it.copy(lens = pair.main, caps = mainCaps, modes = availableModes(flags, mainCaps),
+                unavailableUltraId = pair.ultra.cameraId, zoom = 1f) }
+            renderer.setExtraDigitalZoom(1f)
+            showMessage("当前模式无法打开超广角，已切回主摄")
+            requestBind()
+            return@withLock
+        }
         _state.update { it.copy(backend = backend, aeAfLocked = false, focusPoint = null) }
         if (c.state.value is CameraSessionState.Ready) {
-            val split = ZoomMath.split(_state.value.zoom, _state.value.caps?.zoomRange, _state.value.settings.force100xZoom)
+            val minimum = c.boundMinZoom
+            val before = _state.value
+            val live = before.withBoundMinZoom(minimum)
+            if (before !== live) {
+                _state.value = live
+                cancelZoom()
+            }
+            val split = live.splitZoom(live.zoom)
             c.setZoomRatio(split.hardwareZoom)
             renderer.setExtraDigitalZoom(split.extraDigitalZoom)
             c.setFlashMode(_state.value.flash)
@@ -539,6 +570,7 @@ class CameraViewModel @Inject constructor(
         _state.update {
             it.copy(
                 mode = mode,
+                unavailableUltraId = null,
                 actionRequested = false,
                 actionActive = false,
                 panel = if (mode == CaptureMode.PRO) CameraPanel.PRO else if (it.panel == CameraPanel.PRO) CameraPanel.NONE else it.panel,
@@ -557,6 +589,12 @@ class CameraViewModel @Inject constructor(
     fun onLensSelected(lens: CameraLens) {
         val st = _state.value
         if (st.videoBusy && lens.cameraId != st.lens?.cameraId) return
+        val pair = st.widePair
+        if (pair != null && (lens == pair.main || lens == pair.ultra)) {
+            onZoomTo(if (lens == pair.ultra) pair.scale else 1f)
+            _events.tryEmit(CameraEvent.LightHaptic())
+            return
+        }
         if (lens.cameraId == st.lens?.cameraId && lens.facing == st.lens?.facing) {
             onZoomTo(lens.zoomRatio)
             _events.tryEmit(CameraEvent.LightHaptic())
@@ -622,8 +660,21 @@ class CameraViewModel @Inject constructor(
 
     private fun applyDisplayZoom(requested: Float, selection: Float?, dial: Float?, edge: Float) {
         val st = _state.value
-        val range = st.caps?.zoomRange ?: return
-        val split = ZoomMath.split(requested, range, st.settings.force100xZoom)
+        if (st.caps == null) return
+        val split = st.splitZoom(requested)
+        val destination = st.widePair?.lensAt(split.displayZoom)
+        if (destination != null && destination.cameraId != st.lens?.cameraId) {
+            // This is the only case that needs a new device. Keep the dial and
+            // motion running in display units, with at most one pending bind.
+            val caps = st.profile?.capabilitiesFor(destination) ?: return
+            _state.update {
+                it.copy(lens = destination, caps = caps, modes = availableModes(flags, caps),
+                    zoom = split.displayZoom, zoomSelection = selection, zoomDial = dial, zoomEdge = edge,
+                    aeAfLocked = false, focusPoint = null, actionActive = false)
+            }
+            requestBind()
+            return
+        }
         val hardwareChanged = split.hardwareZoom != st.hardwareZoom
         val lens = if (hardwareChanged) st.profile?.lenses?.lastOrNull {
             it.facing == st.lens?.facing && it.cameraId == st.lens?.cameraId &&
@@ -633,6 +684,7 @@ class CameraViewModel @Inject constructor(
             it.copy(zoom = split.displayZoom, lens = lens ?: it.lens,
                 zoomSelection = selection, zoomDial = dial, zoomEdge = edge)
         }
+        if (destination != null && (!st.ready || lastBound?.lens?.cameraId != destination.cameraId)) return
         if (hardwareChanged) {
             controller?.setZoomRatio(split.hardwareZoom)
             if (st.eisActive) eisFocalRatios?.let { (fw, fh) ->
@@ -1228,6 +1280,10 @@ class CameraViewModel @Inject constructor(
             showMessage("正在切换录像规格，请稍后重试")
             return
         }
+        if (st.actionModeRequested() && !st.actionActive) {
+            showMessage("正在验证运动防抖，请稍后开始录像")
+            return
+        }
         val (w, h) = renderer.sceneSize
         if (w == 0 || h == 0) {
             showMessage("相机仍在启动")
@@ -1305,6 +1361,14 @@ class CameraViewModel @Inject constructor(
             } finally {
                 publishRecording(RecordingState.Idle)
                 _state.update { it.copy(videoFinishing = false) }
+                // An independent ultra-wide may have zoomed past 1× while recording.
+                // Now it is safe to return to the main sensor at that framing.
+                val end = _state.value
+                if (started && end.widePair?.ultra?.cameraId == end.lens?.cameraId &&
+                    end.widePair != null && end.zoom >= 1f) {
+                    cancelZoom()
+                    applyDisplayZoom(end.zoom, null, null, 0f)
+                }
                 if (started) requestBind()
                 updateLivePhoto()
             }
@@ -1375,13 +1439,17 @@ class CameraViewModel @Inject constructor(
     fun onToggleActionMode() {
         val st = _state.value
         if (!started || st.mode != CaptureMode.VIDEO || st.videoBusy || !st.ready) return
-        if (!st.actionRequested && st.caps?.supportsPreviewStabilization != true &&
-            st.caps?.supportsVideoStabilization != true &&
-            (lastBound?.videoRange != VideoRange.SDR || !flags.gyroEis ||
-                !stabilizer.isAvailable || st.lens?.facing == LensFacing.FRONT)
-        ) {
-            showMessage("此镜头或当前录像规格不支持运动模式")
-            return
+        if (!st.actionRequested && !st.canUseActionGyro(lastBound?.videoRange, flags.gyroEis && stabilizer.isAvailable)) {
+            if (st.caps?.supportsPreviewStabilization != true) {
+                showMessage("此镜头或当前录像规格不支持运动模式")
+                return
+            }
+            if (st.settings.stabilization == StabilizationMode.STANDARD &&
+                (controller?.backend != CameraBackend.CAMERA2 || ((st.session as? CameraSessionState.Ready)?.maxFps ?: 0) < 60)
+            ) {
+                showMessage("当前规格已请求标准防抖，无法进一步增强")
+                return
+            }
         }
         _state.update { it.copy(actionRequested = !st.actionRequested, actionActive = false) }
         _events.tryEmit(CameraEvent.LightHaptic())
@@ -1390,9 +1458,10 @@ class CameraViewModel @Inject constructor(
 
     private fun rejectActionMode() {
         if (!_state.value.actionModeRequested()) return
-        _state.update { it.copy(actionRequested = false, actionActive = false) }
-        showMessage("此镜头或当前录像规格无法启用运动模式")
-        if (!_state.value.videoBusy) requestBind()
+        _state.update { it.copy(actionRequested = false, actionActive = false, eisActive = false) }
+        showMessage("未能确认运动防抖已生效，已退出运动模式")
+        // Do not change framing during an ongoing take. stopRecording requests a fresh bind.
+        if (!_state.value.isRecording && !_state.value.videoFinishing) requestBind()
     }
 
     private fun updateStabilization() {
@@ -1401,11 +1470,15 @@ class CameraViewModel @Inject constructor(
         val lens = st.lens
         val ready = controller?.state?.value as? CameraSessionState.Ready
         val action = config.actionMode && st.actionModeRequested()
-        val native = action && ready != null && !ready.actionRejected && controller?.actionStabilization == true
+        val native = action && !config.gyroAction
+        val bound = controller
+        val cleanInput: (() -> Boolean)? = if (action && config.gyroAction) {
+            { bound?.actionStabilization == true }
+        } else null
         val wantEis = started && ready != null && !ready.actionRejected &&
             useGyroForVideo(st.mode, config.videoRange, st.settings.stabilization, action, native) &&
             flags.gyroEis && stabilizer.isAvailable && lens != null && lens.facing != LensFacing.FRONT &&
-            runCatching { stabilizer.start() }.getOrDefault(false)
+            runCatching { stabilizer.start(cleanInput) }.getOrDefault(false)
         if (wantEis) {
             eisFocalRatios = detector.focalRatios(lens.cameraId)
             eisFocalRatios?.let { (fw, fh) ->
@@ -1421,10 +1494,35 @@ class CameraViewModel @Inject constructor(
             renderer.setStabilizer(null)
             stabilizer.stop()
         }
-        val active = action && (native || wantEis)
-        _state.update { it.copy(eisActive = wantEis, actionActive = active) }
-        if (action && !active) rejectActionMode()
-        if (active && !st.actionActive) showMessage(if (native) "运动模式已开启" else "运动模式已开启，使用陀螺仪防抖")
+        _state.update { it.copy(eisActive = wantEis && !action, actionActive = false) }
+        if (!action) return
+        if (bound == null || ready == null || ready.actionRejected || (!native && !wantEis)) {
+            rejectActionMode()
+            return
+        }
+        // The GL path must deliver real sensor-aligned frames, not just register a listener.
+        // Only poll while Action is requested; never drive Compose at camera frame rate.
+        actionMonitor = viewModelScope.launch {
+            var misses = 0
+            var announced = false
+            while (isActive && started && lastBound === config && _state.value.actionModeRequested()) {
+                val session = bound.state.value as? CameraSessionState.Ready
+                val active = session != null && !session.actionRejected &&
+                    bound.actionStabilization && (native || stabilizer.hasActionFrame)
+                if (_state.value.actionActive != active) {
+                    _state.update { it.copy(actionActive = active, eisActive = active && !native) }
+                }
+                if (active) {
+                    misses = 0
+                    if (!announced) showMessage(if (native) "已确认系统预览防抖" else "已开启运动模式，使用陀螺仪逐行防抖")
+                    announced = true
+                } else if (++misses >= 20 || session?.actionRejected == true) {
+                    rejectActionMode()
+                    break
+                }
+                delay(100)
+            }
+        }
     }
 
     private fun updateLivePhoto() {

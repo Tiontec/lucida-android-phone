@@ -11,8 +11,6 @@ import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.ColorSpaceTransform
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import android.util.Size
 import androidx.annotation.OptIn
@@ -59,7 +57,6 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.Observer
 import com.littlekenzy.lumencam.camera.util.ActionResponse
 import com.littlekenzy.lumencam.camera.util.CameraMath
-import com.littlekenzy.lumencam.camera.util.StreamZoom
 import com.littlekenzy.lumencam.camera.util.canOverrideZoom
 import com.littlekenzy.lumencam.camera.util.CameraMath.toRange
 import com.littlekenzy.lumencam.domain.camera.CameraController
@@ -119,9 +116,8 @@ class CameraXController(
 
     private val _state = MutableStateFlow<CameraSessionState>(CameraSessionState.Idle)
     override val state: StateFlow<CameraSessionState> = _state.asStateFlow()
-    @Volatile private var streamZoom: StreamZoom? = null
     @Volatile private var action: ActionResponse? = null
-    override val actionStabilization: Boolean get() = action?.rejected == false
+    override val actionStabilization: Boolean get() = action?.confirmed() == true
 
     private val _exposure = MutableStateFlow<ExposureInfo?>(null)
     override val exposureInfo: StateFlow<ExposureInfo?> = _exposure.asStateFlow()
@@ -249,10 +245,6 @@ class CameraXController(
             }
             // HDR 录像组合绑定失败时，最后一轮退回普通录像
             var hdrRange = nativeRange(p, baseSelector, config)
-            val recorderStabilization = config.actionMode && hdrRange != null && runCatching {
-                val info = baseSelector.filter(p.availableCameraInfos).first()
-                Recorder.getVideoCapabilities(info).isStabilizationSupported
-            }.getOrDefault(false)
             var bound: Camera? = null
             var usedExt: String? = null
             var lastError: Throwable? = null
@@ -263,7 +255,7 @@ class CameraXController(
                 try {
                     p.unbindAll()
                     val useCases = buildUseCases(config, caps, target, tuned = tuned && e == null,
-                        range = hdrRange, recorderStabilization = recorderStabilization && hdrRange != null)
+                        range = hdrRange)
                     bound = p.bindToLifecycle(owner, sel, *useCases.toTypedArray())
                     usedExt = e
                     break
@@ -278,13 +270,6 @@ class CameraXController(
             owner.resume()
             observeState(cam, config, usedExt)
 
-            val cadence = if (config.mode.isVideo) config.targetFps else caps?.maxAeFps ?: 60
-            streamZoom = StreamZoom(Handler(Looper.getMainLooper()), cadence, Float.NaN) { ratio ->
-                if (camera !== cam) return@StreamZoom
-                val zs = cam.cameraInfo.zoomState.value
-                val clamped = if (zs != null) ratio.coerceIn(zs.minZoomRatio, zs.maxZoomRatio) else ratio
-                cam.cameraControl.setZoomRatio(clamped)
-            }
             setZoomRatio(config.lens.zoomRatio)
             aeLockJob?.cancel()
             aeAfLocked = false
@@ -316,7 +301,7 @@ class CameraXController(
 
     private fun buildUseCases(
         config: SessionConfig, caps: CameraCapabilities?, target: PreviewTarget, tuned: Boolean,
-        range: DynamicRange?, recorderStabilization: Boolean,
+        range: DynamicRange?,
     ): List<UseCase> {
         val ratio = when (config.aspect) {
             AspectRatioMode.RATIO_16_9, AspectRatioMode.FULL -> AspectRatio.RATIO_16_9
@@ -339,10 +324,15 @@ class CameraXController(
 
         val extender = Camera2Interop.Extender(previewBuilder)
         val inAction = config.mode == CaptureMode.VIDEO && config.actionMode
-        val nativeAction = tuned && inAction && caps != null &&
-            (caps.supportsPreviewStabilization || caps.supportsVideoStabilization)
-        val stabilizeRecorder = nativeAction && recorderStabilization && caps.supportsVideoStabilization
-        action = if (nativeAction) ActionResponse() else null
+        // CameraX STANDARD already requests preview EIS. Recorder ON alone cannot prove
+        // preview stabilisation, especially for the SDR stream encoded from our GL scene.
+        val nativeAction = tuned && inAction && !config.gyroAction && Build.VERSION.SDK_INT >= 33 &&
+            caps?.supportsPreviewStabilization == true && config.stabilization != StabilizationMode.STANDARD
+        action = if (nativeAction || config.gyroAction) ActionResponse(
+            gyro = config.gyroAction,
+            checkEis = caps?.supportsPreviewStabilization == true || caps?.supportsVideoStabilization == true,
+            checkOis = caps?.supportsOis == true,
+        ) else null
         extender.setSessionCaptureCallback(exposureCallback(action))
         val ch = if (tuned) characteristicsFor(config.lens.cameraId) else null
         if (tuned && caps != null) {
@@ -363,7 +353,7 @@ class CameraXController(
             }
             if (config.mode.isVideo) {
                 if (config.mode == CaptureMode.VIDEO && Build.VERSION.SDK_INT >= 34 &&
-                    ch?.canOverrideZoom() == true
+                    caps.zoomRange.lower < 1f && ch?.canOverrideZoom() == true
                 ) {
                     extender.setCaptureRequestOption(CaptureRequest.CONTROL_SETTINGS_OVERRIDE,
                         CameraMetadata.CONTROL_SETTINGS_OVERRIDE_ZOOM)
@@ -391,13 +381,11 @@ class CameraXController(
             // In GYRO_EIS mode both hardware EIS and OIS are explicitly disabled so our 3D quaternion
             // gyro stabilizer has a clean, uncompensated optical stream (zero double-correction).
             if (config.mode.isVideo && (caps.supportsPreviewStabilization || caps.supportsVideoStabilization)) {
-                val wantNative = nativeAction || config.stabilization == StabilizationMode.STANDARD
-                val usePreviewStab = wantNative && !stabilizeRecorder &&
+                val wantNative = nativeAction || (!inAction && config.stabilization == StabilizationMode.STANDARD)
+                val usePreviewStab = wantNative &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     caps.supportsPreviewStabilization
-                // Preview OFF overrides a VideoCapture ON. Leave Preview unspecified when
-                // the system recorder supports a dedicated, higher-quality EIS stream.
-                if (!stabilizeRecorder) previewBuilder.setPreviewStabilizationEnabled(usePreviewStab)
+                previewBuilder.setPreviewStabilizationEnabled(usePreviewStab)
                 val hwMode = when {
                     usePreviewStab -> CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION
                     wantNative && caps.supportsVideoStabilization -> CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON
@@ -447,7 +435,6 @@ class CameraXController(
                 .setQualitySelector(QualitySelector.from(quality, FallbackStrategy.lowerQualityOrHigherThan(quality)))
                 .build()
             val capture = VideoCapture.Builder(recorder)
-                .apply { if (stabilizeRecorder) setVideoStabilizationEnabled(true) }
                 .setDynamicRange(range)
                 .setTargetFrameRate(android.util.Range(config.targetFps, config.targetFps))
                 .setTargetRotation(displayRotation)
@@ -534,7 +521,10 @@ class CameraXController(
     private fun exposureCallback(bound: ActionResponse?) = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             if (bound != null && bound === action &&
-                bound.observe(result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE))
+                bound.observe(
+                    result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE),
+                    result.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE),
+                )
             ) {
                 val ready = _state.value as? CameraSessionState.Ready
                 if (ready != null) _state.compareAndSet(ready, ready.copy(actionRejected = true))
@@ -584,8 +574,6 @@ class CameraXController(
     }
 
     private fun releaseStreamControls() {
-        streamZoom?.close()
-        streamZoom = null
         action = null
         stateObserver?.let { camera?.cameraInfo?.cameraState?.removeObserver(it) }
         stateObserver = null
@@ -716,8 +704,14 @@ class CameraXController(
         else -> "Photo capture failed (${e.message})"
     }
 
+    override val boundMinZoom: Float?
+        get() = camera?.cameraInfo?.zoomState?.value?.minZoomRatio
+
     override fun setZoomRatio(ratio: Float) {
-        streamZoom?.offer(ratio)
+        val cam = camera ?: return
+        val zs = cam.cameraInfo.zoomState.value
+        val clamped = if (zs != null) ratio.coerceIn(zs.minZoomRatio, zs.maxZoomRatio) else ratio
+        cam.cameraControl.setZoomRatio(clamped)
     }
 
     override fun focusAndMeter(bufferX: Float, bufferY: Float, lock: Boolean) {

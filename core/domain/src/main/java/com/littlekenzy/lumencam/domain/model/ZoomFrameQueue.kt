@@ -1,42 +1,34 @@
 package com.littlekenzy.lumencam.domain.model
 
 /**
- * Latest-only, per-session hardware samples. UI and wheel keep their display refresh rate.
- * Clock is uptime in ms to match Handler.postAtTime. No frame loop once settled.
+ * Single pending Camera2 write. The UI has already evaluated the 4.3 zoom curve;
+ * skip stale samples only when the camera thread is busy. No clock or second
+ * interpolation pass. StreamZoom owns the lock and cancels on session teardown.
  */
-class ZoomFrameQueue(fps: Int, initial: Float) {
-    private val rate = fps.coerceIn(24, 120)
-    private val interval = 1000L / rate
-    private var next = 0L
+class ZoomFrameQueue(initial: Float) {
     private var sent = initial
     private var latest = initial
     private var queued = false
 
-    /** Returns the deadline only when a new callback must be posted. */
-    fun offer(value: Float, now: Long): Long? {
-        if (!value.isFinite() || value <= 0f) return null
+    /** True only when the caller must post a new task immediately. */
+    fun offer(value: Float): Boolean {
+        if (!value.isFinite() || value <= 0f) return false
         latest = value
-        if (queued || value == sent) return null
+        if (queued || value == sent) return false
         queued = true
-        return maxOf(next, now)
+        return true
     }
 
-    fun drain(now: Long): Float? {
+    fun drain(): Float? {
+        if (!queued) return null
         queued = false
         if (sent == latest) return null
-        next = now + interval
-        // A camera task can be blocked across a lens switch even when the UI did not
-        // drop frames. Catch up in bounded steps and keep pumping to the final value.
-        val previous = sent
-        sent = if (previous.isFinite() && minOf(previous, latest) < 1f) {
-            val factor = kotlin.math.exp(wideRate(previous.toDouble()) / rate).toFloat()
-            val floor = if (previous > 1.12f && latest < 1.12f) maxOf(1.12f, previous / factor)
-                else previous / factor
-            latest.coerceIn(floor, previous * factor)
-        } else latest
-        queued = sent != latest
+        sent = latest
         return sent
     }
 
-    fun nextDeadline(): Long? = if (queued) next else null
+    fun cancel() {
+        queued = false
+        latest = sent
+    }
 }
