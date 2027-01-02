@@ -158,3 +158,11 @@ internal fun useGyroForVideo(
     nativeAction: Boolean,
 ): Boolean = mode.isVideo && range == VideoRange.SDR && !nativeAction &&
     (preference == StabilizationMode.GYRO_EIS || (mode == CaptureMode.VIDEO && actionRequested))
+
+/** Continuous position on the equally spaced shortcut labels, using the wheel's log scale. */
+internal fun zoomSlot(stops: List<Float>, zoom: Float): Float {
+    if (stops.size < 2 || !zoom.isFinite() || zoom <= stops.first()) return 0f
+    val lower = stops.indexOfLast { it <= zoom }
+    if (lower == stops.lastIndex) return lower.toFloat()
+    return lower + ZoomMath.zoomToLogFraction(zoom, stops[lower], stops[lower + 1])
+}

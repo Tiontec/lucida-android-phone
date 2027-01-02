@@ -341,7 +341,7 @@ class CameraXController(
         val inAction = config.mode == CaptureMode.VIDEO && config.actionMode
         val nativeAction = tuned && inAction && caps != null &&
             (caps.supportsPreviewStabilization || caps.supportsVideoStabilization)
-        val stabilizeRecorder = nativeAction && recorderStabilization && caps?.supportsVideoStabilization == true
+        val stabilizeRecorder = nativeAction && recorderStabilization && caps.supportsVideoStabilization
         action = if (nativeAction) ActionResponse() else null
         extender.setSessionCaptureCallback(exposureCallback(action))
         val ch = if (tuned) characteristicsFor(config.lens.cameraId) else null

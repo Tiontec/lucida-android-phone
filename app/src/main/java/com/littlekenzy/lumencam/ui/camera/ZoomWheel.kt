@@ -132,6 +132,7 @@ internal fun ZoomWheel(vm: CameraViewModel, state: CameraUiState, reduceMotion: 
         } else {
             ZoomTicksBar(
                 zoom = state.zoomSelection ?: state.zoom,
+                dialZoom = state.zoomDial ?: state.zoom,
                 minZoom = min, maxZoom = max, formatZoom = vm::formatZoom,
                 onZoomTo = vm::onZoomTo, onToggleSlider = { vm.onToggleZoomSlider() },
             )

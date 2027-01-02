@@ -17,7 +17,6 @@ class ZoomMotion(lower: Double, upper: Double, initial: Double) {
         private set
     private var velocity = 0.0
     private var tracking = false
-    private var wideTap = false
     val selection get() = if (tracking) dial else target
     val moving get() = camera != target || dial != target
 
@@ -25,7 +24,6 @@ class ZoomMotion(lower: Double, upper: Double, initial: Double) {
         if (!value.isFinite()) return
         tracking = false
         target = value.coerceIn(low, high)
-        wideTap = max(camera, target) <= 1.5
         dial = camera
     }
 
@@ -39,7 +37,7 @@ class ZoomMotion(lower: Double, upper: Double, initial: Double) {
         if (seconds <= 0 || !seconds.isFinite() || !moving) return
         // After a slow sensor hand-off never try to recover a 75 ms UI stall in one
         // ultra-wide frame. Match the camera budget used on iOS, including 24 fps video.
-        val dt = min(seconds, if (low < 1.0 && camera <= 1.12) 1.0 / 24 else .075)
+        val dt = min(seconds, if (low < 1.0 && min(camera, target) < 1.12) 1.0 / 24 else .075)
         val steps = max(1, ceil(dt * 240).toInt())
         val h = dt / steps
         repeat(steps) {
@@ -83,14 +81,18 @@ class ZoomMotion(lower: Double, upper: Double, initial: Double) {
         }
         val normalRate = if (tracking) 18.0 else 10.5
         // Preserve the calibrated long 0.5×↔3× taps; they only spend a few samples here.
-        val t = if (low < 1.0 && (tracking || wideTap)) ((camera - 1.12) / .38).coerceIn(0.0, 1.0) else 1.0
-        val rate = 3.2 + (normalRate - 3.2) * t * t * (3 - 2 * t)
+        val rate = if (tracking && low < 1.0) wideRate(camera) else normalRate
         val factor = exp(rate * dt)
         val next = (goal - residual).coerceIn(min(camera, goal), max(camera, goal))
         val limited = next.coerceIn(camera / factor, camera * factor)
         velocity = if (next == limited) speed else (if (gap > 0) rate else -rate) * limited
         camera = limited.coerceIn(low, high)
     }
+}
+
+internal fun wideRate(zoom: Double): Double {
+    val t = ((zoom - 1.12) / .38).coerceIn(0.0, 1.0)
+    return 3.2 + (18.0 - 3.2) * t * t * (3 - 2 * t)
 }
 
 /** Screen travel is measured along the arc, positive to zoom in. Times are monotonic seconds. */

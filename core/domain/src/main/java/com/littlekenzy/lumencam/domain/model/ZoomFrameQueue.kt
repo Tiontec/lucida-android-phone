@@ -5,7 +5,8 @@ package com.littlekenzy.lumencam.domain.model
  * Clock is uptime in ms to match Handler.postAtTime. No frame loop once settled.
  */
 class ZoomFrameQueue(fps: Int, initial: Float) {
-    private val interval = 1000L / fps.coerceIn(24, 120)
+    private val rate = fps.coerceIn(24, 120)
+    private val interval = 1000L / rate
     private var next = 0L
     private var sent = initial
     private var latest = initial
@@ -24,7 +25,18 @@ class ZoomFrameQueue(fps: Int, initial: Float) {
         queued = false
         if (sent == latest) return null
         next = now + interval
-        sent = latest
+        // A camera task can be blocked across a lens switch even when the UI did not
+        // drop frames. Catch up in bounded steps and keep pumping to the final value.
+        val previous = sent
+        sent = if (previous.isFinite() && minOf(previous, latest) < 1f) {
+            val factor = kotlin.math.exp(wideRate(previous.toDouble()) / rate).toFloat()
+            val floor = if (previous > 1.12f && latest < 1.12f) maxOf(1.12f, previous / factor)
+                else previous / factor
+            latest.coerceIn(floor, previous * factor)
+        } else latest
+        queued = sent != latest
         return sent
     }
+
+    fun nextDeadline(): Long? = if (queued) next else null
 }

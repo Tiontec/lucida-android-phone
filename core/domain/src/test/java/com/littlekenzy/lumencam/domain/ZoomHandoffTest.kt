@@ -18,12 +18,21 @@ class ZoomHandoffTest {
         assertEquals(33L, q.offer(.94f, 8))
         assertNull(q.offer(.8f, 16))
         assertNull(q.offer(.69f, 24))
-        assertNull(q.offer(.84f, 32))
-        assertEquals(.84f, q.drain(39))
+        assertNull(q.offer(.89f, 32))
+        assertEquals(.89f, q.drain(39))
         assertEquals(72L, q.offer(.6f, 40))
         assertNull(q.offer(.5f, 48))
-        // Finger is up; no further request to flush a previously coalesced endpoint.
-        assertEquals(.5f, q.drain(72))
+        // Finger is up. Finish even if many UI samples arrived during the hardware stall.
+        var sent = .89f
+        repeat(12) {
+            val at = q.nextDeadline() ?: return@repeat
+            val next = q.drain(at)!!
+            assertTrue(next < sent && next >= .5f)
+            assertTrue(ln(sent / next) <= 3.2 / 30 + 1e-6)
+            sent = next
+        }
+        assertEquals(.5f, sent)
+        assertNull(q.nextDeadline())
         assertNull(q.offer(.5f, 1000))
         assertEquals(1000L, q.offer(.65f, 1000))
         assertNull(q.offer(.5f, 1000))

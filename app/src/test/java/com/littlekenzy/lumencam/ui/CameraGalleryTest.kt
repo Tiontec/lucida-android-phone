@@ -3,6 +3,7 @@ package com.littlekenzy.lumencam.ui
 import com.littlekenzy.lumencam.domain.model.*
 import com.littlekenzy.lumencam.ui.camera.supportsFrameRate
 import com.littlekenzy.lumencam.ui.camera.CameraUiState
+import com.littlekenzy.lumencam.ui.camera.zoomSlot
 import com.littlekenzy.lumencam.ui.camera.actionModeRequested
 import com.littlekenzy.lumencam.ui.camera.matchesStream
 import com.littlekenzy.lumencam.ui.camera.useGyroForVideo
@@ -50,6 +51,21 @@ class CameraGalleryTest {
         assertTrue(supportsFrameRate(caps,30))
         assertFalse(supportsFrameRate(caps,60))
         assertTrue(supportsFrameRate(caps.copy(supports60Fps=true),60))
+    }
+
+    @Test fun markerTracksUltraWideHandoffWithoutAFullSlotJump() {
+        for (minimum in listOf(.5f, .6f)) {
+            val stops = ZoomArc.stops(minimum, 100f)
+            assertEquals(1f, zoomSlot(stops, 1f), .0001f)
+            assertEquals(0f, zoomSlot(stops, minimum), .0001f)
+            assertTrue(zoomSlot(stops, .99f) > .97f)
+            var previous = 1f
+            for (step in 1..100) {
+                val next = zoomSlot(stops, 1f - (1f - minimum) * step / 100f)
+                assertTrue(next <= previous && previous - next < .02f)
+                previous = next
+            }
+        }
     }
 
     @Test fun zoomWithinLogicalCameraKeepsBoundVideoStream() {

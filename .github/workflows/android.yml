@@ -110,7 +110,7 @@ jobs:
           compression-level: 0
       - name: 运行渲染测试并编译设备测试
         working-directory: .
-        run: ./gradlew --no-daemon --max-workers=3 :core:rendering:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest --tests "*VersionComparatorTest" --tests "*CameraGalleryTest" --tests "*GalleryParityTest" --tests "*WaveTimingTest" --tests "*MediaDetailsTest" --tests "*SphereBridgeTest" :feature:livetovideo:testDebugUnitTest --tests "*TimelinePlannerTest.singleLivePhotoTo12Seconds*" --stacktrace
+        run: ./gradlew --no-daemon --max-workers=3 :core:camera:testDebugUnitTest --tests "*ActionResponseTest" :core:rendering:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest --tests "*VersionComparatorTest" --tests "*CameraGalleryTest" --tests "*GalleryParityTest" --tests "*WaveTimingTest" --tests "*MediaDetailsTest" --tests "*SphereBridgeTest" :feature:livetovideo:testDebugUnitTest --tests "*TimelinePlannerTest.singleLivePhotoTo12Seconds*" --stacktrace
       - name: 互通测试 · Android 写入、iOS Swift 读取并回写、Android 复核
         run: |
           python3 tools/sphere_bridge.py

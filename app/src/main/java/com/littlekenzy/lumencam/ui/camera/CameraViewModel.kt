@@ -755,7 +755,7 @@ class CameraViewModel @Inject constructor(
     }
 
     fun onToggleDolby() {
-        if (_state.value.isRecording) return
+        if (_state.value.videoBusy) return
         _state.update { it.copy(dolby = !it.dolby) }
         requestBind()
     }
@@ -1222,7 +1222,7 @@ class CameraViewModel @Inject constructor(
             bindSession()
         }
         val st = _state.value
-        if (!started || !st.mode.isVideo || st.isRecording || _state.value.videoFinishing) return
+        if (!started || !st.mode.isVideo || st.isRecording || st.videoFinishing) return
         if (st.mode == CaptureMode.VIDEO && (!matchesVideoConfig(st) ||
                 controller?.state?.value !is CameraSessionState.Ready)) {
             showMessage("正在切换录像规格，请稍后重试")

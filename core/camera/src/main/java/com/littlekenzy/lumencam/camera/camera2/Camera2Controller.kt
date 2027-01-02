@@ -299,9 +299,9 @@ class Camera2Controller(
             } catch (failure: Exception) {
                 if (!fastZoom && action == null) throw failure
                 Log.w(TAG, "Retrying standard video request", failure)
-                if (fastZoom && runCatching { begin(false) }.isSuccess) {
-                    // Keep native stabilization if only the zoom override was rejected.
-                } else {
+                // Keep native stabilization if only the zoom override was rejected.
+                if (!fastZoom || runCatching { begin(false) }.isFailure) {
+                    if (action == null) throw failure
                     action = null
                     begin(false)
                 }

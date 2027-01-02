@@ -32,7 +32,9 @@ internal class StreamZoom(
     override fun run() {
         val value = synchronized(this) {
             if (closed) return
-            samples.drain(SystemClock.uptimeMillis())
+            val ratio = samples.drain(SystemClock.uptimeMillis())
+            samples.nextDeadline()?.let { handler.postAtTime(this, it) }
+            ratio
         }
         if (value != null) submit(value)
     }
