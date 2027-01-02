@@ -1,6 +1,6 @@
-# 澄影相机 Android 4.4.0
+# 澄影相机 Android 4.4.1
 
-录像模式下，点相册和快门之间的跑步图标切换运动防抖。开启后图标变黄。按设备与录制规格选择防抖方式，详见更新说明。
+沿用澄影丝滑变焦 v1.0.0 的响应曲线。设置里的「变焦速度」支持五档，极速档可从 1× 一次快滑到 100×，超过镜头范围的部分为数码放大。修复独立超广角的切换，录像运动增强实际生效后才亮起。
 
 [正式发行版与源码](https://github.com/Tiontec/lucida-android-phone/releases) · [中文更新说明](CHANGES.md) · [构建记录](https://github.com/Tiontec/lucida-android-phone/actions?query=branch%3Aandroid-release)
 [受保护环境自动签名](tools/AUTO_SIGN.md)

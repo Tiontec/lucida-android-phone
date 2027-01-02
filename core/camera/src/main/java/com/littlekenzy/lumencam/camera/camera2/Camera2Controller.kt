@@ -96,7 +96,7 @@ class Camera2Controller(
     override val state: StateFlow<CameraSessionState> = _state.asStateFlow()
     @Volatile private var streamZoom: StreamZoom? = null
     @Volatile private var action: ActionResponse? = null
-    override val actionStabilization: Boolean get() = action?.rejected == false
+    override val actionStabilization: Boolean get() = action?.confirmed() == true
 
     private val _exposure = MutableStateFlow<ExposureInfo?>(null)
     override val exposureInfo: StateFlow<ExposureInfo?> = _exposure.asStateFlow()
@@ -276,9 +276,17 @@ class Camera2Controller(
 
             val template = if (config.mode.isVideo) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW
             val ordinaryVideo = config.mode == CaptureMode.VIDEO && usedHighSpeed == null
-            if (ordinaryVideo && config.actionMode &&
-                (caps?.supportsPreviewStabilization == true || caps?.supportsVideoStabilization == true)
-            ) action = ActionResponse()
+            // STANDARD already uses preview EIS below 60 fps. Do not relabel it as Action.
+            val nativeUpgrade = ordinaryVideo && Build.VERSION.SDK_INT >= 33 &&
+                caps?.supportsPreviewStabilization == true &&
+                (config.stabilization != StabilizationMode.STANDARD || effectiveTargetFps >= 60)
+            if (config.actionMode && (config.gyroAction || nativeUpgrade)) {
+                action = ActionResponse(
+                    gyro = config.gyroAction,
+                    checkEis = caps?.supportsPreviewStabilization == true || caps?.supportsVideoStabilization == true,
+                    checkOis = caps?.supportsOis == true,
+                )
+            }
 
             // A constrained high-speed session accepts a much smaller request key set.
             // Retry the SAME stream without optional controls if an OEM rejects the combination.
@@ -293,7 +301,7 @@ class Camera2Controller(
                 setRepeatingInternal(sess, builder, h)
                 previewBuilder = builder
             }
-            val fastZoom = ordinaryVideo && ch.canOverrideZoom()
+            val fastZoom = ordinaryVideo && (caps?.zoomRange?.lower ?: 1f) < 1f && ch.canOverrideZoom()
             try {
                 begin(fastZoom)
             } catch (failure: Exception) {
@@ -306,8 +314,7 @@ class Camera2Controller(
                     begin(false)
                 }
             }
-            val cadence = if (config.mode.isVideo) effectiveTargetFps else caps?.maxAeFps ?: 60
-            streamZoom = StreamZoom(h, cadence, zoom) { value ->
+            streamZoom = StreamZoom(h, zoom) { value ->
                 if (session !== sess || handler !== h) return@StreamZoom
                 val builder = previewBuilder ?: return@StreamZoom
                 zoom = value
@@ -650,8 +657,8 @@ class Camera2Controller(
             // HAL software EIS is turned on. Disable HAL EIS at 60 fps (OIS stays active for
             // STANDARD; GPU Gyro EIS stays active at full 60 fps for GYRO_EIS).
             // Action is an explicit override, including normal 60 Hz recording.
-            // Leave a rejected or high-speed stream uncompensated for the gyro fallback.
-            val allowHalEis = if (inAction) actionStabilization
+            // Requesting and confirming are separate: results only arrive after submission.
+            val allowHalEis = if (inAction) !cfg.gyroAction && action?.rejected == false
                 else cfg.stabilization == StabilizationMode.STANDARD && effectiveTargetFps < 60
             val hwMode = when {
                 allowHalEis && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && c.supportsPreviewStabilization ->
@@ -682,8 +689,10 @@ class Camera2Controller(
     private val previewCallback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             if (session !== this@Camera2Controller.session) return
-            if (action?.observe(result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE)) == true) {
-                refreshRepeating()
+            if (action?.observe(
+                    result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE),
+                    result.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE),
+                ) == true) {
                 val ready = _state.value as? CameraSessionState.Ready
                 if (ready != null) _state.compareAndSet(ready, ready.copy(actionRejected = true))
             }

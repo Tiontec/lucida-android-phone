@@ -3,6 +3,7 @@ package com.littlekenzy.lumencam.domain
 import com.littlekenzy.lumencam.domain.model.ZoomArc
 import com.littlekenzy.lumencam.domain.model.ZoomGesture
 import com.littlekenzy.lumencam.domain.model.ZoomMotion
+import com.littlekenzy.lumencam.domain.model.ZoomSweep
 import kotlin.math.abs
 import kotlin.math.ln
 import org.junit.Assert.*
@@ -10,6 +11,31 @@ import org.junit.Test
 
 class ZoomMotionTest {
     private val marks = ZoomArc.stops(.5f, 100f).map { ln(it.toDouble()) }
+
+    @Test fun fastSweepAndSlowFineControl() {
+        assertEquals(listOf(15, 20, 25, 40, 100), ZoomSweep.targets)
+        for (i in ZoomSweep.targets.indices) {
+            val target = ZoomSweep.target(i).toDouble()
+            val g = ZoomGesture(1.0, .5, 100.0, marks, 390.0, 0.0, target)
+            var z = 1.0
+            for (n in 1..24) z = g.move(390 * .347 / 24, n / 120.0)
+            assertEquals(target, z, 1e-6)
+            val slow = ZoomGesture(1.0, .5, 100.0, marks, 390.0, 0.0, target)
+            assertEquals(kotlin.math.exp(.02 / .31), slow.move(7.8, .1), 1e-9)
+        }
+        for (width in listOf(320.0, 390.0, 430.0)) {
+            val arc = ZoomArc(width, 140.0)
+            val g = ZoomGesture(1.0, .5, 100.0, marks, width, 0.0, ZoomSweep.target(ZoomSweep.DEFAULT).toDouble())
+            var x = width * .70 - 6.0
+            for (n in 1..24) {
+                val next = x - (width * .40 - 6) / 24
+                g.move(arc.travel(x, 110.0, next, 110.0), n / 120.0)
+                x = next
+            }
+            assertEquals(100.0, g.released(.2, false), 1e-6)
+        }
+    }
+
 
     @Test fun tapMatchesIosAndNeverOvershoots() {
         for (hz in listOf(24, 30, 60, 90, 120)) {

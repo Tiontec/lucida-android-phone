@@ -91,6 +91,8 @@ data class SessionConfig(
     val videoRange: VideoRange = VideoRange.SDR,
     /** Video-only override. The user's normal stabilization preference survives the session. */
     val actionMode: Boolean = false,
+    /** Render enhanced motion correction into the SDR frame, leaving both HAL controls off. */
+    val gyroAction: Boolean = false,
 )
 
 data class PhotoRequest(

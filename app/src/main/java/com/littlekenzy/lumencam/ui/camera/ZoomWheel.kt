@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.littlekenzy.lumencam.designsystem.glass.liquidGlass
 import com.littlekenzy.lumencam.domain.model.ZoomArc
 import com.littlekenzy.lumencam.domain.model.ZoomGesture
+import com.littlekenzy.lumencam.domain.model.ZoomSweep
 import kotlinx.coroutines.delay
 import kotlin.math.*
 
@@ -86,6 +87,7 @@ internal fun ZoomWheel(vm: CameraViewModel, state: CameraUiState, reduceMotion: 
                             gesture = ZoomGesture(
                                 (latest.zoomDial ?: latest.zoom).toDouble(), min.toDouble(), max.toDouble(),
                                 marks, arc.width, down.uptimeMillis / 1000.0,
+                                sweep = ZoomSweep.target(latest.settings.zoomSpeed).toDouble(),
                             )
                             open = true
                             vm.onToggleZoomSlider(false)
@@ -132,7 +134,6 @@ internal fun ZoomWheel(vm: CameraViewModel, state: CameraUiState, reduceMotion: 
         } else {
             ZoomTicksBar(
                 zoom = state.zoomSelection ?: state.zoom,
-                dialZoom = state.zoomDial ?: state.zoom,
                 minZoom = min, maxZoom = max, formatZoom = vm::formatZoom,
                 onZoomTo = vm::onZoomTo, onToggleSlider = { vm.onToggleZoomSlider() },
             )

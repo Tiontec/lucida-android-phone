@@ -12,6 +12,34 @@ class GyroStabilizerMathTest {
 
     private val dt = 0.005 // 200 Hz gyro
 
+    @Test fun motionCannotBeConfirmedFromStaleOrUnmatchedSensorData() {
+        val now = 1_000_000_000L
+        assertTrue(GyroStabilizer.usableSample(now - 5_000_000, now - 30_000_000, now))
+        assertTrue(!GyroStabilizer.usableSample(now - 200_000_000, now - 210_000_000, now))
+        assertTrue(!GyroStabilizer.usableSample(now - 5_000_000, now - 210_000_000, now))
+    }
+
+    @Test fun actionProfileSuppressesMoreWalkingMotionThanOrdinaryGyro() {
+        fun residual(action: Boolean): Double {
+            val gimbal = GimbalFilterCore()
+            val crop = if (action) GyroStabilizer.ACTION_MARGIN else GyroStabilizer.STANDARD_MARGIN
+            val travel = (1.0 - 1.0 / crop) * 0.5
+            val omega = 2 * PI * 1.8
+            var squared = 0.0
+            repeat(2000) { i ->
+                val phase = omega * dt * i
+                val yaw = 0.12 * sin(phase)
+                val correction = gimbal.step(0.0, 0.12 * omega * cos(phase), 0.0, dt,
+                    maxYawRad = travel, action = action)[1]
+                if (i > 400) squared += (yaw - correction) * (yaw - correction)
+            }
+            return squared
+        }
+        val standard = residual(false)
+        val action = residual(true)
+        assertTrue("walking residual $action vs $standard", action < standard * 0.8)
+    }
+
     /**
      * Runs a single-axis (yaw) motion profile through the gimbal core and returns the maximum
      * residual motion left in the video (|actual - correction|, i.e. the virtual camera path)

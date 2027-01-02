@@ -77,6 +77,7 @@ import com.littlekenzy.lumencam.domain.model.SuperResZoomMode
 import com.littlekenzy.lumencam.domain.model.ThemeMode
 import com.littlekenzy.lumencam.domain.model.TimerMode
 import com.littlekenzy.lumencam.domain.model.VideoResolution
+import com.littlekenzy.lumencam.domain.model.ZoomSweep
 import com.littlekenzy.lumencam.feature.eraser.data.ModelDownloadState
 import com.littlekenzy.lumencam.util.ShutterSoundEngine
 import kotlin.math.roundToInt
@@ -450,6 +451,21 @@ fun SettingsScreen(
                     checked = s.force100xZoom,
                     onChange = { v -> vm.update { it.copy(force100xZoom = v) } },
                 )
+                SettingsRow(
+                    title = "变焦速度 · 1× → ${ZoomSweep.target(s.zoomSpeed)}×",
+                    subtitle = if (s.force100xZoom) "快速横滑约 1/3 屏宽。慢滑仍可微调。"
+                        else "倍率扩充已关闭，快滑受镜头上限限制。选极速档会开启扩充。",
+                    leading = Icons.Rounded.Speed,
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ZoomSweep.targets.forEachIndexed { index, target ->
+                        SegChip(if (target == 100) "100× 极速" else "$target×", s.zoomSpeed == index, onClick = {
+                            vm.update { it.copy(zoomSpeed = index, force100xZoom = it.force100xZoom || target == 100) }
+                            Unit
+                        })
+                    }
+                }
                 SettingsToggleRow(
                     title = "超分辨率变焦",
                     subtitle = "数码变焦区间启用多帧合成",

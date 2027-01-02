@@ -579,6 +579,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
             // [1] grade: camera OES -> scene (rolling-shutter-aware gyro EIS: first row / last row)
             val graded = gradedFbo!!
             graded.bind()
+            val frameStabilizer = stabilizer
             if (newCameraFrame) sampleStabilization()
             buildUvMatrix(uvMatrix, withStabilization = true, s = stab)
             buildUvMatrix(uvMatrixB, withStabilization = true, s = stabB)
@@ -706,6 +707,10 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
                 hasPrevGraded = true
             }
 
+            if (newCameraFrame && rsActive && frameStabilizer === stabilizer) {
+                frameStabilizer?.onRenderedFrame()
+            }
+
             // [6] histogram (skip glReadPixels flush during ANY active video/Live Photo capture so GPU never stalls!)
             frameCount++
             if (histogramEnabled && !activeEncodeNow && frameCount % 6 == 0) readHistogram(scene)
@@ -729,8 +734,7 @@ class CameraRenderer(private val context: Context) : PreviewTarget {
             } else {
                 9f / 16f
             }
-            st.correctionsForFrame(frameTimestampNs, displayRotationDeg, stab, stabB, bufAspect)
-            rsActive = true
+            rsActive = st.correctionsForFrame(frameTimestampNs, displayRotationDeg, stab, stabB, bufAspect)
         } else {
             stab[0] = 0f; stab[1] = 0f; stab[2] = 0f
             stabB[0] = 0f; stabB[1] = 0f; stabB[2] = 0f

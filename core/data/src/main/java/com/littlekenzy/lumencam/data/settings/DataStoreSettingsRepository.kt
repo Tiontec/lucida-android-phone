@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.littlekenzy.lumencam.domain.model.AppSettings
 import com.littlekenzy.lumencam.domain.model.SettingsJsonCodec
+import com.littlekenzy.lumencam.domain.model.ZoomSweep
 import com.littlekenzy.lumencam.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -56,6 +57,7 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         val live = booleanPreferencesKey("live_photo")
         val superResZoomMode = stringPreferencesKey("super_res_zoom_mode")
         val force100xZoom = booleanPreferencesKey("force_100x_zoom")
+        val zoomSpeed = intPreferencesKey("zoom_speed")
         val videoRes = stringPreferencesKey("video_res")
         val videoFps = intPreferencesKey("video_fps")
         val shutterSound = booleanPreferencesKey("shutter_sound")
@@ -178,6 +180,7 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             livePhoto = p[Keys.live] ?: d.livePhoto,
             superResZoomMode = p[Keys.superResZoomMode]?.let(SettingsJsonCodec::decodeSuperResZoomMode) ?: d.superResZoomMode,
             force100xZoom = p[Keys.force100xZoom] ?: d.force100xZoom,
+            zoomSpeed = p[Keys.zoomSpeed]?.takeIf { it in ZoomSweep.targets.indices } ?: d.zoomSpeed,
             videoResolution = p[Keys.videoRes]?.let(SettingsJsonCodec::decodeResolution) ?: d.videoResolution,
             videoFps = p[Keys.videoFps] ?: d.videoFps,
             shutterSound = p[Keys.shutterSound] ?: d.shutterSound,
@@ -284,6 +287,7 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         p[Keys.live] = n.livePhoto
         p[Keys.superResZoomMode] = SettingsJsonCodec.encodeSuperResZoomMode(n.superResZoomMode)
         p[Keys.force100xZoom] = n.force100xZoom
+        p[Keys.zoomSpeed] = n.zoomSpeed
         p[Keys.videoRes] = SettingsJsonCodec.encodeResolution(n.videoResolution)
         p[Keys.videoFps] = n.videoFps
         p[Keys.shutterSound] = n.shutterSound
