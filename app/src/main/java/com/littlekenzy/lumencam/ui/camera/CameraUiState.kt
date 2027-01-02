@@ -16,6 +16,9 @@ import com.littlekenzy.lumencam.domain.model.LookState
 import com.littlekenzy.lumencam.domain.model.ManualSettings
 import com.littlekenzy.lumencam.domain.model.MediaItem
 import com.littlekenzy.lumencam.domain.model.QualityProfile
+import com.littlekenzy.lumencam.domain.model.SessionConfig
+import com.littlekenzy.lumencam.domain.model.StabilizationMode
+import com.littlekenzy.lumencam.domain.model.VideoRange
 import com.littlekenzy.lumencam.domain.model.TimerMode
 import com.littlekenzy.lumencam.domain.model.ZoomMath
 import com.littlekenzy.lumencam.feature.cleanshot.domain.CleanShotCaptureProgress
@@ -67,6 +70,11 @@ data class CameraUiState(
     val histogram: Boolean = false,
     val liveArmed: Boolean = false,
     val eisActive: Boolean = false,
+    // Temporary video override. Never overwrite the user's standard stabilization preference.
+    val actionRequested: Boolean = false,
+    val actionActive: Boolean = false,
+    val recordingPending: Boolean = false,
+    val videoFinishing: Boolean = false,
     /** Rotation for icons so they stay upright while the UI is portrait-locked. */
     val iconRotation: Float = 0f,
     /** Live Clean Shot Mode burst progress & cleanliness heatmap overlay. */
@@ -89,6 +97,9 @@ data class CameraUiState(
     val aspect: AspectRatioMode get() = settings.aspectRatio
     val activeExtension: String? get() = (session as? CameraSessionState.Ready)?.activeExtension
     val isRecording: Boolean get() = recording is RecordingState.Recording
+    val canStopVideo: Boolean get() = !videoFinishing && (recordingPending || isRecording)
+    val videoBusy: Boolean get() = canStopVideo || videoFinishing
+    val shutterEnabled: Boolean get() = canStopVideo || (ready && !videoFinishing)
     val lensesForFacing: List<CameraLens>
         get() = profile?.lenses?.filter { it.facing == (lens?.facing ?: LensFacing.BACK) }.orEmpty()
     val canFlip: Boolean get() = profile?.let { p -> p.backLenses.isNotEmpty() && p.frontLenses.isNotEmpty() } == true
@@ -130,3 +141,28 @@ internal fun supportsFrameRate(caps: CameraCapabilities?, fps: Int): Boolean = w
 
 internal fun CameraUiState.requestedVideoRate(): Int =
     settings.videoFps.takeIf { supportsFrameRate(caps, it) } ?: 30
+
+/** Lens labels on one logical camera and torch changes are live controls, not session changes. */
+internal fun SessionConfig?.matchesStream(other: SessionConfig?): Boolean =
+    this != null && other != null && lens.cameraId == other.lens.cameraId && lens.facing == other.lens.facing &&
+        copy(lens = other.lens, flash = other.flash) == other
+
+internal fun CameraUiState.actionModeRequested() = mode == CaptureMode.VIDEO && actionRequested
+
+/** HDR/Dolby video goes straight to the native recorder and bypasses the GL stabilizer. */
+internal fun useGyroForVideo(
+    mode: CaptureMode,
+    range: VideoRange,
+    preference: StabilizationMode,
+    actionRequested: Boolean,
+    nativeAction: Boolean,
+): Boolean = mode.isVideo && range == VideoRange.SDR && !nativeAction &&
+    (preference == StabilizationMode.GYRO_EIS || (mode == CaptureMode.VIDEO && actionRequested))
+
+/** Continuous position on the equally spaced shortcut labels, using the wheel's log scale. */
+internal fun zoomSlot(stops: List<Float>, zoom: Float): Float {
+    if (stops.size < 2 || !zoom.isFinite() || zoom <= stops.first()) return 0f
+    val lower = stops.indexOfLast { it <= zoom }
+    if (lower == stops.lastIndex) return lower.toFloat()
+    return lower + ZoomMath.zoomToLogFraction(zoom, stops[lower], stops[lower + 1])
+}

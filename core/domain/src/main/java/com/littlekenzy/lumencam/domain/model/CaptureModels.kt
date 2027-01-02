@@ -89,6 +89,8 @@ data class SessionConfig(
     /** Hardware JPEG encoder quality (70..100) for CameraX ImageCapture. */
     val jpegQuality: Int = 95,
     val videoRange: VideoRange = VideoRange.SDR,
+    /** Video-only override. The user's normal stabilization preference survives the session. */
+    val actionMode: Boolean = false,
 )
 
 data class PhotoRequest(

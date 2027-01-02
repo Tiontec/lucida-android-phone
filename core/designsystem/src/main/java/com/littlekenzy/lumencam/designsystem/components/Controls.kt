@@ -85,9 +85,12 @@ fun ShutterButton(
     val lpEnd by rememberUpdatedState(onLongPressEnd)
     val reduceMotion = rememberReduceMotion()
     val pressed = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val video = visual == ShutterVisual.VIDEO || visual == ShutterVisual.RECORDING
+    val videoInteraction = remember { MutableInteractionSource() }
+    val videoPressed by videoInteraction.collectIsPressedAsState()
 
     val scaleState = animateFloatAsState(
-        targetValue = if (pressed.value) 1f-0.07f*glassTune().ratio(Dial.PRESS) else 1f,
+        targetValue = if (videoPressed || (!video && pressed.value)) 1f-0.07f*glassTune().ratio(Dial.PRESS) else 1f,
         animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.spring(dampingRatio=1f-0.4f*glassTune().ratio(Dial.SPRING),stiffness=256f*glassTune().ratio(Dial.SPEED)*glassTune().ratio(Dial.SPEED)),
         label = "shutterScale",
     )
@@ -137,28 +140,41 @@ fun ShutterButton(
                 role = Role.Button
                 this.contentDescription = contentDescription
             }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    awaitFirstDown()
-                    pressed.value = true
-                    // Box the result so "timed out" (null) differs from "cancelled" (Box(null)).
-                    val early = withTimeoutOrNull(380) { arrayOf(waitForUpOrCancellation()) }
-                    if (early != null) {
-                        pressed.value = false
-                        if (early[0] != null) click()
-                    } else if (lpStart != null) {
-                        lpStart?.invoke()
-                        waitForUpOrCancellation()
-                        pressed.value = false
-                        lpEnd?.invoke()
-                    } else {
-                        val up = waitForUpOrCancellation()
-                        pressed.value = false
-                        if (up != null) click()
+            .then(
+                if (video) {
+                    // Video has no burst gesture. A single native click also works with
+                    // TalkBack, stays mounted across VIDEO ↔ RECORDING and consumes the tap.
+                    Modifier.clickable(
+                        interactionSource = videoInteraction,
+                        indication = null,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = { click() },
+                    )
+                } else Modifier.pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    awaitEachGesture {
+                        awaitFirstDown()
+                        pressed.value = true
+                        try {
+                            // Box the result so timeout differs from a cancelled tap.
+                            val early = withTimeoutOrNull(380) { arrayOf(waitForUpOrCancellation()) }
+                            if (early != null) {
+                                if (early[0] != null) click()
+                            } else if (lpStart != null) {
+                                lpStart?.invoke()
+                                try {
+                                    waitForUpOrCancellation()
+                                } finally {
+                                    lpEnd?.invoke()
+                                }
+                            } else if (waitForUpOrCancellation() != null) click()
+                        } finally {
+                            pressed.value = false
+                        }
                     }
-                }
-            },
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(82.dp)) {

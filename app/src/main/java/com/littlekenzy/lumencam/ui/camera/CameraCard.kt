@@ -390,21 +390,23 @@ private fun CardControlColumn(vm: CameraViewModel, state: CameraUiState, iconRot
             size = 46.dp,
             iconRotation = iconRotation,
             glassKey = "card-flip",
-            enabled = state.canFlip && !state.isRecording,
+            enabled = state.canFlip && !state.videoBusy,
         )
         GlassArea(Zone.SHUTTER) { ShutterButton(
             visual = when {
-                state.isRecording -> ShutterVisual.RECORDING
+                state.videoFinishing -> ShutterVisual.BUSY
+                state.canStopVideo -> ShutterVisual.RECORDING
                 state.mode.isVideo -> ShutterVisual.VIDEO
                 state.capturing && state.burstCount == 0 -> ShutterVisual.BUSY
                 else -> ShutterVisual.PHOTO
             },
-            onClick = vm::onShutter,
-            enabled = state.ready,
+            onClick = if (state.canStopVideo) vm::onStopRecording else vm::onShutter,
+            enabled = state.shutterEnabled,
             onLongPressStart = if (state.mode.isVideo) null else vm::onBurstStart,
             onLongPressEnd = if (state.mode.isVideo) null else vm::onBurstEnd,
             contentDescription = when {
-                state.isRecording -> "停止录制"
+                state.videoFinishing -> "正在保存录像"
+                state.canStopVideo -> "停止录制"
                 state.mode.isVideo -> "开始录制"
                 else -> "拍照，长按连拍。"
             },
@@ -415,7 +417,10 @@ private fun CardControlColumn(vm: CameraViewModel, state: CameraUiState, iconRot
 /** 卡片底部模式选择（草图底行的五个按键；与主界面模式条使用同一套 LiquidPicker） */
 @Composable
 private fun CardModeBar(vm: CameraViewModel, state: CameraUiState) {
-    if (state.isRecording) return
+    if (state.videoBusy) {
+        Spacer(Modifier.height(44.dp))
+        return
+    }
     Box(
         Modifier
             .fillMaxWidth()

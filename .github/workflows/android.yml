@@ -1,7 +1,7 @@
 name: 澄影相机 Android 正式发布
 on:
   push:
-    branches: [android-release, android-4.1.5, android-4.2.0, android-4.3.0]
+    branches: [android-release, android-4.1.5, android-4.2.0, android-4.3.0, android-4.4.0]
   workflow_dispatch:
 permissions:
   contents: read
@@ -110,7 +110,7 @@ jobs:
           compression-level: 0
       - name: 运行渲染测试并编译设备测试
         working-directory: .
-        run: ./gradlew --no-daemon --max-workers=3 :core:rendering:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest --tests "*VersionComparatorTest" --tests "*CameraGalleryTest" --tests "*GalleryParityTest" --tests "*WaveTimingTest" --tests "*MediaDetailsTest" --tests "*SphereBridgeTest" :feature:livetovideo:testDebugUnitTest --tests "*TimelinePlannerTest.singleLivePhotoTo12Seconds*" --stacktrace
+        run: ./gradlew --no-daemon --max-workers=3 :core:camera:testDebugUnitTest --tests "*ActionResponseTest" :core:rendering:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest --tests "*VersionComparatorTest" --tests "*CameraGalleryTest" --tests "*GalleryParityTest" --tests "*WaveTimingTest" --tests "*MediaDetailsTest" --tests "*SphereBridgeTest" :feature:livetovideo:testDebugUnitTest --tests "*TimelinePlannerTest.singleLivePhotoTo12Seconds*" --stacktrace
       - name: 互通测试 · Android 写入、iOS Swift 读取并回写、Android 复核
         run: |
           python3 tools/sphere_bridge.py
