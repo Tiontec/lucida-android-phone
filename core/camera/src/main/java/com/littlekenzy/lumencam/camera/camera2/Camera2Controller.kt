@@ -28,7 +28,10 @@ import android.util.Log
 import android.util.Size
 import android.view.Surface
 import androidx.exifinterface.media.ExifInterface
+import com.littlekenzy.lumencam.camera.util.ActionResponse
 import com.littlekenzy.lumencam.camera.util.CameraMath
+import com.littlekenzy.lumencam.camera.util.StreamZoom
+import com.littlekenzy.lumencam.camera.util.canOverrideZoom
 import com.littlekenzy.lumencam.camera.util.CameraMath.toRange
 import com.littlekenzy.lumencam.domain.camera.CameraController
 import com.littlekenzy.lumencam.domain.camera.CameraOperationException
@@ -91,6 +94,10 @@ class Camera2Controller(
     private val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val _state = MutableStateFlow<CameraSessionState>(CameraSessionState.Idle)
     override val state: StateFlow<CameraSessionState> = _state.asStateFlow()
+    @Volatile private var streamZoom: StreamZoom? = null
+    @Volatile private var action: ActionResponse? = null
+    override val actionStabilization: Boolean get() = action?.rejected == false
+
     private val _exposure = MutableStateFlow<ExposureInfo?>(null)
     override val exposureInfo: StateFlow<ExposureInfo?> = _exposure.asStateFlow()
 
@@ -268,11 +275,49 @@ class Camera2Controller(
             highSpeedRange = usedHsRange
 
             val template = if (config.mode.isVideo) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW
-            previewBuilder = dev.createCaptureRequest(template).apply {
-                addTarget(inp.surface)
-                applyCommon(this, still = false)
+            val ordinaryVideo = config.mode == CaptureMode.VIDEO && usedHighSpeed == null
+            if (ordinaryVideo && config.actionMode &&
+                (caps?.supportsPreviewStabilization == true || caps?.supportsVideoStabilization == true)
+            ) action = ActionResponse()
+
+            // A constrained high-speed session accepts a much smaller request key set.
+            // Retry the SAME stream without optional controls if an OEM rejects the combination.
+            fun begin(lowLatency: Boolean) {
+                val builder = dev.createCaptureRequest(template).apply {
+                    addTarget(inp.surface)
+                    applyCommon(this, still = false)
+                    if (lowLatency && Build.VERSION.SDK_INT >= 34) {
+                        set(CaptureRequest.CONTROL_SETTINGS_OVERRIDE, CameraMetadata.CONTROL_SETTINGS_OVERRIDE_ZOOM)
+                    }
+                }
+                setRepeatingInternal(sess, builder, h)
+                previewBuilder = builder
             }
-            setRepeatingInternal(sess, previewBuilder!!, h)
+            val fastZoom = ordinaryVideo && ch.canOverrideZoom()
+            try {
+                begin(fastZoom)
+            } catch (failure: Exception) {
+                if (!fastZoom && action == null) throw failure
+                Log.w(TAG, "Retrying standard video request", failure)
+                if (fastZoom && runCatching { begin(false) }.isSuccess) {
+                    // Keep native stabilization if only the zoom override was rejected.
+                } else {
+                    action = null
+                    begin(false)
+                }
+            }
+            val cadence = if (config.mode.isVideo) effectiveTargetFps else caps?.maxAeFps ?: 60
+            streamZoom = StreamZoom(h, cadence, zoom) { value ->
+                if (session !== sess || handler !== h) return@StreamZoom
+                val builder = previewBuilder ?: return@StreamZoom
+                zoom = value
+                // No repeated white-balance/AF/FPS/ISP work, no new device or surface
+                // when the logical camera hands over from wide to ultra-wide.
+                runCatching {
+                    applyZoom(builder, ch, caps)
+                    setRepeatingInternal(sess, builder, h)
+                }.onFailure { Log.w(TAG, "zoom request failed", it) }
+            }
 
             _state.value = CameraSessionState.Ready(
                 cameraId = id,
@@ -297,6 +342,9 @@ class Camera2Controller(
     }
 
     private fun closeInternal() {
+        streamZoom?.close()
+        streamZoom = null
+        action = null
         autoCancelRunnable?.let { handler?.removeCallbacks(it) }
         pendingLockRunnable?.let { handler?.removeCallbacks(it) }
         autoCancelRunnable = null
@@ -584,9 +632,10 @@ class Camera2Controller(
                 }
             }
         }
+        val inAction = cfg.mode == CaptureMode.VIDEO && cfg.actionMode
         if (c?.supportsOis == true) {
             val wantOis = if (cfg.mode.isVideo) {
-                cfg.stabilization == StabilizationMode.STANDARD
+                !inAction && cfg.stabilization == StabilizationMode.STANDARD
             } else {
                 cfg.stabilization != StabilizationMode.OFF
             }
@@ -600,7 +649,10 @@ class Camera2Controller(
             // Many Qualcomm/MediaTek/Samsung HALs hard-cap sensor output to 30 fps whenever
             // HAL software EIS is turned on. Disable HAL EIS at 60 fps (OIS stays active for
             // STANDARD; GPU Gyro EIS stays active at full 60 fps for GYRO_EIS).
-            val allowHalEis = cfg.stabilization == StabilizationMode.STANDARD && effectiveTargetFps < 60
+            // Action is an explicit override, including normal 60 Hz recording.
+            // Leave a rejected or high-speed stream uncompensated for the gyro fallback.
+            val allowHalEis = if (inAction) actionStabilization
+                else cfg.stabilization == StabilizationMode.STANDARD && effectiveTargetFps < 60
             val hwMode = when {
                 allowHalEis && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && c.supportsPreviewStabilization ->
                     CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION
@@ -629,6 +681,12 @@ class Camera2Controller(
 
     private val previewCallback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+            if (session !== this@Camera2Controller.session) return
+            if (action?.observe(result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE)) == true) {
+                refreshRepeating()
+                val ready = _state.value as? CameraSessionState.Ready
+                if (ready != null) _state.compareAndSet(ready, ready.copy(actionRejected = true))
+            }
             lastAeState = result.get(CaptureResult.CONTROL_AE_STATE)
             val afState = result.get(CaptureResult.CONTROL_AF_STATE)
             lastAfState = afState
@@ -835,26 +893,8 @@ class Camera2Controller(
         else -> ExifInterface.ORIENTATION_NORMAL
     }
 
-    // Keep at most one queued refresh per session. The request reads the latest volatile
-    // zoom, including the final sample when input stops while the camera thread is busy.
-    private val zoomLock = Any()
-    private var queuedZoom: Handler? = null
-
     override fun setZoomRatio(ratio: Float) {
-        zoom = ratio
-        val h = handler ?: return
-        synchronized(zoomLock) {
-            if (queuedZoom === h) return
-            queuedZoom = h
-            val posted = h.post {
-                synchronized(zoomLock) {
-                    if (queuedZoom !== h) return@post
-                    queuedZoom = null
-                }
-                if (handler === h) refreshRepeating()
-            }
-            if (!posted) queuedZoom = null
-        }
+        streamZoom?.offer(ratio)
     }
 
     override fun focusAndMeter(bufferX: Float, bufferY: Float, lock: Boolean) {

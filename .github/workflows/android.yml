@@ -1,7 +1,7 @@
 name: 澄影相机 Android 正式发布
 on:
   push:
-    branches: [android-release, android-4.1.5, android-4.2.0, android-4.3.0]
+    branches: [android-release, android-4.1.5, android-4.2.0, android-4.3.0, android-4.4.0]
   workflow_dispatch:
 permissions:
   contents: read

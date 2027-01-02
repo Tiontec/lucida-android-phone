@@ -71,17 +71,23 @@ class GyroStabilizer(context: Context) : SensorEventListener {
     private val scratchLast = FloatArray(3)
     private var lastTs = 0L
 
-    fun start() {
-        if (gyro == null || thread != null) return
+    fun start(): Boolean {
+        if (gyro == null) return false
+        if (thread != null) return true
         reset()
         val t = HandlerThread("LumenGyro", Process.THREAD_PRIORITY_URGENT_AUDIO).also { it.start() }
         thread = t
         val ok = try {
             sensorManager.registerListener(this, gyro, 5_000, Handler(t.looper))
         } catch (e: SecurityException) {
-            sensorManager.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME, Handler(t.looper))
+            runCatching {
+                sensorManager.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME, Handler(t.looper))
+            }.getOrDefault(false)
+        } catch (_: RuntimeException) {
+            false
         }
         if (!ok) stop()
+        return ok
     }
 
     fun stop() {

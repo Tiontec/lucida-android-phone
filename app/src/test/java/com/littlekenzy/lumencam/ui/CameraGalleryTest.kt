@@ -2,6 +2,12 @@ package com.littlekenzy.lumencam.ui
 
 import com.littlekenzy.lumencam.domain.model.*
 import com.littlekenzy.lumencam.ui.camera.supportsFrameRate
+import com.littlekenzy.lumencam.ui.camera.CameraUiState
+import com.littlekenzy.lumencam.ui.camera.actionModeRequested
+import com.littlekenzy.lumencam.ui.camera.matchesStream
+import com.littlekenzy.lumencam.ui.camera.useGyroForVideo
+import com.littlekenzy.lumencam.domain.camera.RecordingState
+import com.littlekenzy.lumencam.domain.camera.CameraSessionState
 import com.littlekenzy.lumencam.ui.gallery.pinchColumns
 import org.junit.Assert.*
 import org.junit.Test
@@ -44,5 +50,52 @@ class CameraGalleryTest {
         assertTrue(supportsFrameRate(caps,30))
         assertFalse(supportsFrameRate(caps,60))
         assertTrue(supportsFrameRate(caps.copy(supports60Fps=true),60))
+    }
+
+    @Test fun zoomWithinLogicalCameraKeepsBoundVideoStream() {
+        val lens = CameraLens("main", "0", LensFacing.BACK, LensKind.WIDE, "1")
+        val base = SessionConfig(
+            lens, CaptureMode.VIDEO, AspectRatioMode.RATIO_16_9, QualityProfile.forTier(DeviceTier.HIGH),
+            FlashMode.OFF, false, StabilizationMode.STANDARD, 60, VideoResolution.FHD,
+        )
+        val ultra = CameraLens("wide", "0", LensFacing.BACK, LensKind.ULTRA_WIDE, "0.5", .5f)
+        for (step in 50..100) {
+            assertTrue(base.matchesStream(base.copy(lens = ultra.copy(zoomRatio = step / 100f))))
+        }
+        assertTrue(base.matchesStream(base.copy(flash = FlashMode.TORCH)))
+        assertFalse(base.matchesStream(base.copy(lens = ultra.copy(cameraId = "2"))))
+        assertFalse(base.matchesStream(base.copy(targetFps = 30)))
+        assertFalse(base.matchesStream(base.copy(actionMode = true)))
+        assertFalse(base.matchesStream(base.copy(videoRange = VideoRange.DOLBY_VISION)))
+    }
+
+    @Test fun motionOverrideOnlyInRegularVideoAndNoDoubleCorrection() {
+        val requested = CameraUiState(actionRequested = true)
+        for (mode in CaptureMode.entries) {
+            assertEquals(mode == CaptureMode.VIDEO, requested.copy(mode = mode).actionModeRequested())
+        }
+        for (range in VideoRange.entries) {
+            assertEquals(range == VideoRange.SDR,
+                useGyroForVideo(CaptureMode.VIDEO, range, StabilizationMode.STANDARD, true, false))
+            assertFalse(useGyroForVideo(CaptureMode.VIDEO, range, StabilizationMode.GYRO_EIS, true, true))
+        }
+        assertFalse(useGyroForVideo(CaptureMode.SLOW_MOTION, VideoRange.SDR, StabilizationMode.STANDARD, true, false))
+        assertTrue(useGyroForVideo(CaptureMode.SLOW_MOTION, VideoRange.SDR, StabilizationMode.GYRO_EIS, false, false))
+    }
+
+    @Test fun stopAlwaysAvailableWhileStartingPausedOrPreviewRecovering() {
+        val opening = CameraUiState(mode = CaptureMode.VIDEO, session = CameraSessionState.Opening)
+        assertFalse(opening.shutterEnabled)
+        val pending = opening.copy(recordingPending = true)
+        assertTrue(pending.canStopVideo && pending.shutterEnabled)
+        val recording = opening.copy(recording = RecordingState.Recording(123L))
+        assertTrue(recording.canStopVideo && recording.shutterEnabled)
+        val paused = recording.copy(recording = RecordingState.Recording(123L, paused = true))
+        assertTrue(paused.canStopVideo && paused.shutterEnabled)
+        val saving = paused.copy(videoFinishing = true,
+            session = CameraSessionState.Ready("0", CameraBackend.CAMERA2))
+        assertTrue(saving.videoBusy)
+        assertFalse(saving.canStopVideo || saving.shutterEnabled)
+        assertTrue(saving.copy(videoFinishing = false, recording = RecordingState.Idle).shutterEnabled)
     }
 }

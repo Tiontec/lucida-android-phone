@@ -61,6 +61,8 @@ interface CameraController {
 
     /** 当前会话由系统录制器直接编码 HDR / 杜比视界（不经过滤镜管线） */
     val nativeHdrVideo: Boolean get() = false
+    /** Native action stabilization was requested for the bound stream and has not been rejected. */
+    val actionStabilization: Boolean get() = false
     val nativeRecordingFinished: Boolean get() = false
     fun startNativeRecording(file: java.io.File, audio: Boolean, orientationDegrees: Int): Boolean = false
     fun pauseNativeRecording(paused: Boolean) = Unit
@@ -84,6 +86,8 @@ sealed interface CameraSessionState {
         val previewWidth: Int = 0,
         val previewHeight: Int = 0,
         val maxFps: Int = 30,
+        /** Some HALs accept the request but return OFF for this resolution / FPS combination. */
+        val actionRejected: Boolean = false,
     ) : CameraSessionState
 
     data class Error(val message: String, val recoverable: Boolean = true) : CameraSessionState

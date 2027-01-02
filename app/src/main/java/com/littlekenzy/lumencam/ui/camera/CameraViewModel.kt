@@ -276,8 +276,8 @@ class CameraViewModel @Inject constructor(
         }
         viewModelScope.launch {
             recorder.state.collect { rs ->
-                RecordingGuard.isRecordingVideo = rs is com.littlekenzy.lumencam.domain.camera.RecordingState.Recording
-                _state.update { it.copy(recording = rs) }
+                // The GL recorder must never reset the native HDR ticker or a finishing take.
+                if (nativeRecorder == null && !_state.value.videoFinishing) publishRecording(rs)
             }
         }
         viewModelScope.launch {
@@ -369,14 +369,15 @@ class CameraViewModel @Inject constructor(
         if (lookPersistJob?.isActive == true) persistLookDebounced(delayMs = 0L)
         _state.update { it.copy(countdown = null, burstCount = 0, cleanShotProgress = CleanShotCaptureProgress(), quickEraseUri = null) }
         viewModelScope.launch {
+            stopRecording(feedback = false)
+            recordingStopJob?.join()
             sessionMutex.withLock {
-                if (_state.value.isRecording) finishRecording()
                 live.disarm()
                 stabilizer.stop()
                 renderer.setStabilizer(null)
                 controller?.stop()
                 lastBound = null
-                _state.update { it.copy(liveArmed = false, eisActive = false, aeAfLocked = false, focusPoint = null) }
+                _state.update { it.copy(liveArmed = false, eisActive = false, actionActive = false, aeAfLocked = false, focusPoint = null) }
             }
             afterRelease?.invoke()
         }
@@ -430,8 +431,10 @@ class CameraViewModel @Inject constructor(
             else -> 30
         }
         return SessionConfig(
-            lens = lens,
+            // A logical lens's label is an anchor (e.g. 0.5×), not the live ratio (e.g. 0.86×).
+            lens = lens.copy(zoomRatio = st.hardwareZoom),
             mode = st.mode,
+            actionMode = st.actionModeRequested(),
             aspect = st.aspect,
             quality = st.quality,
             flash = st.flash,
@@ -453,13 +456,13 @@ class CameraViewModel @Inject constructor(
     }
 
     private suspend fun bindSession() = sessionMutex.withLock {
-        if (!started || _state.value.isRecording) return@withLock
+        if (!started || _state.value.isRecording || _state.value.videoFinishing) return@withLock
         val st = _state.value
         val config = buildConfig(st) ?: return@withLock
         val backend = chooseBackend(st)
         val current = controller
         val sameBackend = current?.backend == backend
-        if (sameBackend && config.copy(flash = FlashMode.OFF) == lastBound?.copy(flash = FlashMode.OFF) &&
+        if (sameBackend && lastBound.matchesStream(config) &&
             current != null && current.state.value is CameraSessionState.Ready
         ) return@withLock
 
@@ -473,6 +476,11 @@ class CameraViewModel @Inject constructor(
                 c.state.collect { s ->
                     _state.update { it.copy(session = s) }
                     if (s is CameraSessionState.Error) showMessage(s.message)
+                    if (s is CameraSessionState.Ready && s.actionRejected &&
+                        lastBound.matchesStream(buildConfig(_state.value))) {
+                        // Do not change framing in the middle of an existing take.
+                        rejectActionMode()
+                    }
                 }
             }
             controllerJobs += viewModelScope.launch {
@@ -492,6 +500,10 @@ class CameraViewModel @Inject constructor(
         c.setManualSettings(st.manual)
         c.start(config, renderer)
         lastBound = config
+        if (config.actionMode && c.state.value is CameraSessionState.Error && _state.value.actionModeRequested()) {
+            rejectActionMode()
+            return@withLock
+        }
         if (config.videoRange != VideoRange.SDR && (!c.nativeHdrVideo || c.state.value is CameraSessionState.Error)) {
             if (config.videoRange == VideoRange.DOLBY_VISION) {
                 _state.update { it.copy(dolby = false) }
@@ -502,6 +514,7 @@ class CameraViewModel @Inject constructor(
                 showMessage("此镜头或当前规格不支持 HDR，改用普通录像")
                 requestBind()
             }
+            return@withLock
         }
         _state.update { it.copy(backend = backend, aeAfLocked = false, focusPoint = null) }
         if (c.state.value is CameraSessionState.Ready) {
@@ -518,7 +531,7 @@ class CameraViewModel @Inject constructor(
 
     fun onModeSelected(mode: CaptureMode) {
         val st = _state.value
-        if (mode == st.mode || st.isRecording) return
+        if (mode == st.mode || st.videoBusy) return
         cancelZoom()
         if (mode.isVideo && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             _events.tryEmit(CameraEvent.RequestMicPermission)
@@ -526,6 +539,8 @@ class CameraViewModel @Inject constructor(
         _state.update {
             it.copy(
                 mode = mode,
+                actionRequested = false,
+                actionActive = false,
                 panel = if (mode == CaptureMode.PRO) CameraPanel.PRO else if (it.panel == CameraPanel.PRO) CameraPanel.NONE else it.panel,
                 flash = if (mode.isVideo && it.flash != FlashMode.TORCH && it.flash != FlashMode.OFF) FlashMode.OFF else it.flash,
                 timer = if (mode.isVideo) TimerMode.OFF else it.timer,
@@ -541,7 +556,7 @@ class CameraViewModel @Inject constructor(
 
     fun onLensSelected(lens: CameraLens) {
         val st = _state.value
-        if (st.isRecording && lens.cameraId != st.lens?.cameraId) return
+        if (st.videoBusy && lens.cameraId != st.lens?.cameraId) return
         if (lens.cameraId == st.lens?.cameraId && lens.facing == st.lens?.facing) {
             onZoomTo(lens.zoomRatio)
             _events.tryEmit(CameraEvent.LightHaptic())
@@ -555,6 +570,7 @@ class CameraViewModel @Inject constructor(
                 lens = lens,
                 caps = caps,
                 zoom = lens.zoomRatio,
+                actionActive = false,
                 modes = availableModes(flags, caps),
                 aeAfLocked = if (switchedCamera) false else it.aeAfLocked,
                 focusPoint = if (switchedCamera) null else it.focusPoint,
@@ -570,7 +586,7 @@ class CameraViewModel @Inject constructor(
     fun onFlip() {
         val st = _state.value
         val profile = st.profile ?: return
-        if (st.isRecording) return
+        if (st.videoBusy) return
         val target = if (st.lens?.facing == LensFacing.FRONT) profile.defaultLens else profile.frontLenses.firstOrNull()
         target?.let { onLensSelected(it) }
     }
@@ -715,7 +731,7 @@ class CameraViewModel @Inject constructor(
             st.lens?.let { controllerFactory.isBackendAvailable(CameraBackend.CAMERA2, it.cameraId) } == true
 
     fun updateSpec(change: (AppSettings) -> AppSettings) {
-        if (_state.value.isRecording || _state.value.capturing) return
+        if (_state.value.videoBusy || _state.value.capturing) return
         viewModelScope.launch { settingsRepo.update(change) }
     }
 
@@ -730,7 +746,7 @@ class CameraViewModel @Inject constructor(
     }
 
     fun onToggleHdr() {
-        if (_state.value.isRecording || _state.value.capturing) return
+        if (_state.value.videoBusy || _state.value.capturing) return
         val next = !_state.value.hdr
         if (next) noHdrVideoConfig = null
         _state.update { it.copy(hdr = next, settings = it.settings.copy(hdrEnabled = next)) }
@@ -992,6 +1008,12 @@ class CameraViewModel @Inject constructor(
 
     fun onShutter() {
         val st = _state.value
+        // Stop wins over session availability, including a transient reconfiguration.
+        if (st.canStopVideo) {
+            onStopRecording()
+            return
+        }
+        if (st.videoFinishing) return
         if (!st.ready || st.countdown != null) {
             if (st.countdown != null) cancelTimer()
             return
@@ -1001,7 +1023,7 @@ class CameraViewModel @Inject constructor(
             return
         }
         when {
-            st.mode.isVideo -> if (st.isRecording) stopRecording() else startRecording()
+            st.mode.isVideo -> startRecording()
             st.mode == CaptureMode.CLEAN_SHOT -> startCleanShotCapture()
             st.timer != TimerMode.OFF -> startTimer(st.timer.seconds)
             else -> takePhoto()
@@ -1171,29 +1193,45 @@ class CameraViewModel @Inject constructor(
 
     // ------------------------------------------------------------------ recording
 
-    private fun startRecording() = viewModelScope.launch {
+    private var recordingStartJob: Job? = null
+    private var recordingStopJob: Job? = null
+
+    private fun startRecording() {
+        if (_state.value.videoBusy || !started) return
+        _state.update { it.copy(recordingPending = true) }
+        recordingStartJob = viewModelScope.launch {
+            try {
+                prepareRecording()
+            } finally {
+                _state.update { it.copy(recordingPending = false) }
+            }
+        }
+    }
+
+    private suspend fun prepareRecording() {
         // If user tapped 30/60 fps and immediately hit Record, wait for any in-flight camera
         // rebind to finish so the sensor AE FPS matches the requested recording FPS.
-        if (finishingRecording || _state.value.isRecording) return@launch
+        if (_state.value.videoFinishing || _state.value.isRecording) return
         // Wait for any pending HDR / Dolby switch and its fallback, not only FPS changes.
         fun matchesVideoConfig(st: CameraUiState) =
-            lastBound?.copy(flash = FlashMode.OFF) == buildConfig(st)?.copy(flash = FlashMode.OFF)
+            lastBound.matchesStream(buildConfig(st))
         for (attempt in 1..3) {
             val current = _state.value
+            if (current.videoFinishing) return
             if (current.mode != CaptureMode.VIDEO || matchesVideoConfig(current)) break
             bindSession()
         }
         val st = _state.value
-        if (!started || !st.mode.isVideo || st.isRecording || finishingRecording) return@launch
+        if (!started || !st.mode.isVideo || st.isRecording || _state.value.videoFinishing) return
         if (st.mode == CaptureMode.VIDEO && (!matchesVideoConfig(st) ||
                 controller?.state?.value !is CameraSessionState.Ready)) {
             showMessage("正在切换录像规格，请稍后重试")
-            return@launch
+            return
         }
         val (w, h) = renderer.sceneSize
         if (w == 0 || h == 0) {
             showMessage("相机仍在启动")
-            return@launch
+            return
         }
         val caps = st.caps
         val readyFps = (st.session as? CameraSessionState.Ready)?.maxFps?.takeIf { it > 0 }
@@ -1222,7 +1260,7 @@ class CameraViewModel @Inject constructor(
                 _events.tryEmit(CameraEvent.RecordStartFeedback)
                 showMessage(if (st.dolby) "杜比视界录制中，滤镜不写入成片" else "HDR 录制中，滤镜不写入成片")
             } else showMessage("无法开始 HDR 录像")
-            return@launch
+            return
         }
         try {
             recorder.start(
@@ -1240,6 +1278,7 @@ class CameraViewModel @Inject constructor(
                 ),
             )
             recordingStartMs = System.currentTimeMillis()
+            publishRecording(recorder.state.value)
             _events.tryEmit(CameraEvent.RecordStartFeedback)
             if (caps?.supportsHighSpeed == true && st.mode == CaptureMode.SLOW_MOTION && captureFps < 120) {
                 showMessage("慢动作每秒 ${captureFps} 帧（高速拍摄需要 Camera2 支持）")
@@ -1249,16 +1288,32 @@ class CameraViewModel @Inject constructor(
         }
     }
 
-    private fun stopRecording() = viewModelScope.launch {
-        _events.tryEmit(CameraEvent.RecordStopFeedback)
-        finishRecording()
-        updateLivePhoto()
+    fun onStopRecording() = stopRecording(feedback = true)
+
+    private fun stopRecording(feedback: Boolean) {
+        if (!_state.value.canStopVideo) return
+        // Latch the first stop even when MediaCodec is still starting. All other
+        // stop controls, the volume key and ON_STOP share this one finalization.
+        _state.update { it.copy(videoFinishing = true) }
+        recordingStopJob = viewModelScope.launch {
+            try {
+                recordingStartJob?.join()
+                if (_state.value.isRecording || nativeRecorder != null || recorder.state.value is RecordingState.Recording) {
+                    if (feedback) _events.tryEmit(CameraEvent.RecordStopFeedback)
+                    finishAndSaveRecording(recordingStartMs)
+                }
+            } finally {
+                publishRecording(RecordingState.Idle)
+                _state.update { it.copy(videoFinishing = false) }
+                if (started) requestBind()
+                updateLivePhoto()
+            }
+        }
     }
 
     private fun hdrKey(st: CameraUiState) =
         Triple(st.lens?.cameraId, st.settings.videoResolution, st.requestedVideoRate())
     private var noHdrVideoConfig: Triple<String?, VideoResolution, Int>? = null
-    private var finishingRecording = false
     private var nativeRecorder: CameraController? = null
     private var nativeTicker: Job? = null
 
@@ -1275,7 +1330,7 @@ class CameraViewModel @Inject constructor(
             while (true) {
                 delay(500)
                 if (nativeRecorder?.nativeRecordingFinished == true) {
-                    stopRecording()
+                    onStopRecording()
                     break
                 }
                 val rs = _state.value.recording as? RecordingState.Recording ?: break
@@ -1284,18 +1339,6 @@ class CameraViewModel @Inject constructor(
                     publishRecording(RecordingState.Recording(elapsed))
                 }
             }
-        }
-    }
-
-    private suspend fun finishRecording() {
-        if (finishingRecording) return
-        finishingRecording = true
-        val timestampMs = recordingStartMs
-        try {
-            finishAndSaveRecording(timestampMs)
-        } finally {
-            finishingRecording = false
-            if (started && _state.value.mode == CaptureMode.VIDEO) requestBind()
         }
     }
 
@@ -1316,6 +1359,7 @@ class CameraViewModel @Inject constructor(
     }
 
     fun onPauseResumeRecording() {
+        if (_state.value.videoFinishing) return
         val rs = _state.value.recording
         if (rs is com.littlekenzy.lumencam.domain.camera.RecordingState.Recording) {
             val native = nativeRecorder
@@ -1328,12 +1372,40 @@ class CameraViewModel @Inject constructor(
 
     // ------------------------------------------------------------- EIS / Live Photo
 
+    fun onToggleActionMode() {
+        val st = _state.value
+        if (!started || st.mode != CaptureMode.VIDEO || st.videoBusy || !st.ready) return
+        if (!st.actionRequested && st.caps?.supportsPreviewStabilization != true &&
+            st.caps?.supportsVideoStabilization != true &&
+            (lastBound?.videoRange != VideoRange.SDR || !flags.gyroEis ||
+                !stabilizer.isAvailable || st.lens?.facing == LensFacing.FRONT)
+        ) {
+            showMessage("此镜头或当前录像规格不支持运动模式")
+            return
+        }
+        _state.update { it.copy(actionRequested = !st.actionRequested, actionActive = false) }
+        _events.tryEmit(CameraEvent.LightHaptic())
+        requestBind()
+    }
+
+    private fun rejectActionMode() {
+        if (!_state.value.actionModeRequested()) return
+        _state.update { it.copy(actionRequested = false, actionActive = false) }
+        showMessage("此镜头或当前录像规格无法启用运动模式")
+        if (!_state.value.videoBusy) requestBind()
+    }
+
     private fun updateStabilization() {
         val st = _state.value
+        val config = lastBound ?: return
         val lens = st.lens
-        val wantEis = started && st.mode.isVideo && st.settings.stabilization == StabilizationMode.GYRO_EIS &&
+        val ready = controller?.state?.value as? CameraSessionState.Ready
+        val action = config.actionMode && st.actionModeRequested()
+        val native = action && ready != null && !ready.actionRejected && controller?.actionStabilization == true
+        val wantEis = started && ready != null && !ready.actionRejected &&
+            useGyroForVideo(st.mode, config.videoRange, st.settings.stabilization, action, native) &&
             flags.gyroEis && stabilizer.isAvailable && lens != null && lens.facing != LensFacing.FRONT &&
-            runCatching { stabilizer.start() }.isSuccess
+            runCatching { stabilizer.start() }.getOrDefault(false)
         if (wantEis) {
             eisFocalRatios = detector.focalRatios(lens.cameraId)
             eisFocalRatios?.let { (fw, fh) ->
@@ -1349,7 +1421,10 @@ class CameraViewModel @Inject constructor(
             renderer.setStabilizer(null)
             stabilizer.stop()
         }
-        _state.update { it.copy(eisActive = wantEis) }
+        val active = action && (native || wantEis)
+        _state.update { it.copy(eisActive = wantEis, actionActive = active) }
+        if (action && !active) rejectActionMode()
+        if (active && !st.actionActive) showMessage(if (native) "运动模式已开启" else "运动模式已开启，使用陀螺仪防抖")
     }
 
     private fun updateLivePhoto() {
